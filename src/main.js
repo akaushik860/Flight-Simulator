@@ -1,0 +1,1048 @@
+import * as THREE from 'three';
+import { World, ClearfieldScenery } from './world.js';
+import { buildPlane, setEnvironment } from './plane.js';
+import { RealScenery, fetchElevation } from './real-scenery.js';
+import { TIMES, WEATHER, night } from './conditions.js';
+import { TYPES, LIVERIES } from './fleet.js';
+import { Route } from './route.js';
+import { Autopilot } from './autopilot.js';
+import { Pathway } from './pathway.js';
+import { AirportIndex } from './geo.js';
+import airportRows from './data/airports.json';
+import { Aircraft, KT, FT, FPM, DEG } from './physics.js';
+import { Hud, flapName } from './hud.js';
+import { Sound } from './audio.js';
+import { Taxi } from './taxi.js';
+import { Journey, PHASES } from './journey.js';
+import { Ptu } from './ptu.js';
+import { Shake } from './shake.js';
+import { Crew } from './crew.js';
+import { Cockpit, Cabin } from './interior.js';
+import { lightTraffic } from './traffic.js';
+
+const $ = (id) => document.getElementById(id);
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, logarithmicDepthBuffer: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 250000);
+const world = new World(scene);
+world.setScenery(new ClearfieldScenery());
+const index = new AirportIndex(airportRows);
+setEnvironment(renderer);
+let plane = null;
+let cabin = null;
+function setPlane(type, livery) {
+  if (cabin) { scene.remove(cabin.group); cabin.dispose(); }
+  cabin = new Cabin(livery);
+  cabin.group.visible = false;
+  scene.add(cabin.group);
+  if (plane) { scene.remove(plane); plane.userData.dispose(); }
+  plane = buildPlane(type, livery);
+  plane.userData.light(night.value, world.time.shine);
+  scene.add(plane);
+}
+setPlane('a320', 'indigo');
+const craft = new Aircraft();
+const pilot = new Autopilot();
+const pathway = new Pathway();
+scene.add(pathway.group);
+const hud = new Hud($('pfd'), $('map'));
+const sound = new Sound();
+const bob = new Shake();
+const ptu = new Ptu();
+const crew = new Crew($('caption'), sound);
+const cockpit = new Cockpit($('pfd'), $('map'));
+cockpit.group.visible = false;
+scene.add(cockpit.group);
+
+const CAMS = ['Chase', 'Cockpit', 'Window seat', 'Orbit', 'Tower'], COCKPIT = 1, SEAT = 2, ORBIT = 3, TOWER = 4;
+const inside = () => (cam === COCKPIT || cam === SEAT) && state !== 'menu' && state !== 'loading';
+// Where the head points inside the aircraft, away from its resting direction.
+const look = { yaw: 0, pitch: 0 };
+let cam = 0, state = 'menu', mode = 'takeoff', runwayEnd = null, time = 0, shake = 0;
+const orbit = { yaw: 0.7, pitch: 0.18, dist: 48 };
+const camPos = new THREE.Vector3();
+let snap = true;
+// Route flown now (null in free flight), latest guidance, time speed-up and a short-lived message.
+// `warp` is the speed-up asked for; `rate` is how fast time runs right now.
+// `taxi` is the ground part of a departure, `trip` what the crew and passengers have gone through.
+let taxi = null, trip = null;
+let route = null, nav = null, warp = 1, rate = 1, notice = { text: '', until: 0 };
+let quality = Math.min(devicePixelRatio, 2);
+
+function resize() {
+  renderer.setPixelRatio(quality);
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+const keys = new Set();
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyS', 'KeyA', 'KeyD']);
+
+function show(id) {
+  for (const s of ['menu', 'loading', 'pause', 'result']) $(s).hidden = s !== id;
+  $('hud').hidden = id === 'menu' || id === 'loading';
+  $('credit').hidden = !(world.scenery instanceof RealScenery);
+  if (id) $(id).querySelector('input, button')?.focus({ preventScroll: true });
+  else document.activeElement?.blur();
+}
+
+// Menu choices. Airports are database rows; null means Clearfield.
+const choice = { trip: 'free', slot: 'from', from: index.find('VABB'), to: index.find('VAPO'), type: 'a320', livery: 'indigo', time: 'day', weather: 'clear', pace: 'quick', begin: 'gate' };
+let loadStart = 0, loadFailures = 0, routeReady = true, afterLoad = null, loadToken = 0;
+
+const place = (r) => (r ? `${r[0]}${r[1] ? ` / ${r[1]}` : ''}` : 'Works offline');
+const city = (r) => (r ? r[3] || r[2] : 'Clearfield');
+const endsOf = (r) => (r ? r[9].flatMap((w) => [w[0], w[1]]) : ['36', '18']);
+
+function fillSlot(slot) {
+  const row = choice[slot], el = $(slot);
+  el.querySelector('strong').textContent = row ? row[2] : 'Clearfield';
+  el.querySelector('span').textContent = row ? `${place(row)}, ${[row[3], row[4]].filter(Boolean).join(', ')}` : 'Invented airport, works offline';
+  const options = endsOf(row).map((e, i) => new Option(`Runway ${e}`, i));
+  if (slot === 'to') options.unshift(new Option('Best runway', ''));
+  $(slot === 'from' ? 'rwy' : 'rwyTo').replaceChildren(...options);
+}
+
+function makeRoute(terrain) {
+  const to = $('rwyTo').value;
+  return new Route(choice.from, +$('rwy').value, choice.to, to === '' ? null : +to, terrain ? fetchElevation : null);
+}
+
+function refreshMenu() {
+  const trip = choice.trip === 'route';
+  if (trip && !choice.from) { choice.from = index.find('VABB'); fillSlot('from'); }
+  if (!trip) choice.slot = 'from';
+  $('menu').classList.toggle('trip', trip);
+  for (const b of document.querySelectorAll('[data-trip]')) b.setAttribute('aria-pressed', b.dataset.trip === choice.trip);
+  for (const b of document.querySelectorAll('.slot')) b.setAttribute('aria-pressed', trip && b.id === choice.slot);
+  for (const b of document.querySelectorAll('[data-livery]')) b.setAttribute('aria-pressed', b.dataset.livery === choice.livery);
+  $('searchLabel').textContent = !trip ? 'Find an airport' : choice.slot === 'from' ? 'Find a departure airport' : 'Find an arrival airport';
+  $('offline').hidden = trip;
+  $('typeNote').textContent = TYPES[choice.type].note;
+  $('summary').textContent = '';
+  if (trip) {
+    if (choice.from === choice.to) $('summary').textContent = 'Choose two different airports.';
+    else {
+      const r = makeRoute(false);
+      $('summary').textContent = choice.pace === 'quick'
+        ? `${Math.round(r.total / 1852)} NM. After take-off, T speeds up time and N skips to the landing.`
+        : `${Math.round(r.total / 1852)} NM, about ${duration(r.total / 200 + 240)} in real time. T speeds up time.`;
+    }
+  }
+}
+
+const duration = (sec) => { const m = Math.max(1, Math.round(sec / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+function pick(row, slot = choice.slot) {
+  choice[slot] = row;
+  fillSlot(slot);
+  $('search').value = '';
+  $('results').replaceChildren();
+  $('menuError').hidden = true;
+  refreshMenu();
+}
+
+// Metres of route flown before the crew treat a flight as under way, and left to fly after skipping ahead.
+const CLIMB = 14000, ARRIVAL = 22000;
+
+function applyConditions() {
+  world.setConditions(choice.time, choice.weather);
+  renderer.toneMappingExposure = world.exposure;
+  craft.rough = world.weather.rough;
+  craft.wet = world.weather.rain > 0;
+  plane.userData.light(night.value, world.time.shine);
+  lightTraffic(night.value, world.time.shine);
+  for (const id of ['time', 'weather', 'pace', 'begin']) $(id).value = choice[id];
+}
+
+function cycle(id, set) {
+  const names = Object.keys(set);
+  choice[id] = names[(names.indexOf(choice[id]) + 1) % names.length];
+  applyConditions();
+  say(set[choice[id]].name, 2);
+}
+
+function dress() {
+  setPlane(choice.type, choice.livery);
+  craft.type = TYPES[choice.type];
+}
+
+function fail(text) {
+  toMenu();
+  $('menuError').textContent = text;
+  $('menuError').hidden = false;
+}
+
+function prepare(m) {
+  mode = m;
+  $('menuError').hidden = true;
+  if (m === 'route' && choice.from === choice.to) return fail('Choose two different airports.');
+  const { from } = choice, scenery = world.scenery, real = scenery instanceof RealScenery;
+  endTaxi();
+  const half = (id) => (+$(id).value || 0) >> 1;
+  const prefer = from ? { [from[0]]: half('rwy'), ...(m === 'route' && $('rwyTo').value !== '' ? { [choice.to[0]]: half('rwyTo') } : {}) } : {};
+  if (from ? !(real && scenery.ground.row === from) : real) {
+    world.setScenery(from ? new RealScenery(index, from) : new ClearfieldScenery());
+    craft.env = world.scenery.env;
+    world.scenery.prefer = prefer;
+  } else if (real) { scenery.prefer = prefer; scenery.recentre(from[5], from[6]); }
+  world.scenery.target = m === 'route' ? choice.to?.[0] ?? null : null;
+  craft.type = TYPES[choice.type];
+  endFlightAids();
+  runwayEnd = craft.env.airport.runways.flatMap((r) => r.ends)[+$('rwy').value];
+  craft.reset(m === 'approach' ? 'approach' : 'takeoff', runwayEnd, shortFinal());
+  route = null;
+  routeReady = true;
+  const token = ++loadToken;
+  if (m === 'route') {
+    routeReady = false;
+    const planned = makeRoute(true);
+    // Without terrain data the route still works, only without height checks.
+    Promise.race([planned.loadTerrain(), new Promise((ok) => setTimeout(ok, 15000))]).then(() => {
+      if (token !== loadToken) return;
+      route = planned;
+      const i = route.to ? endsOf(route.to).indexOf(route.end.ident) : -1;
+      if (world.scenery.prefer && i >= 0) world.scenery.prefer[route.to[0]] = i >> 1;
+      routeReady = true;
+    });
+  }
+  beginLoading(m === 'route' ? `${city(from)} to ${city(choice.to)}` : from ? from[2] : 'Clearfield', start, true);
+}
+
+// Stands and traffic of the airport under the aircraft.
+const home = () => world.scenery.layoutOf(craft.env.airport.code);
+let needField = false;
+
+function beginLoading(title, then, field = false) {
+  afterLoad = then;
+  needField = field;
+  if (routeReady && (!field || home()) && world.scenery.progress(craft.pos) >= 1) return then();
+  state = 'loading';
+  loadStart = performance.now();
+  loadFailures = world.scenery.failures ?? 0;
+  $('loadName').textContent = title;
+  $('loadBar').style.transform = 'scaleX(0)';
+  show('loading');
+}
+
+function checkLoading() {
+  const p = world.scenery.progress(craft.pos), waited = performance.now() - loadStart;
+  // Airports without saved map data ask a shared server first, which can take a while.
+  const set = routeReady && (!needField || home() || waited > 20000);
+  $('loadBar').style.transform = `scaleX(${set ? p : Math.min(p, 0.9)})`;
+  if (p >= 1 && set) return afterLoad();
+  const failing = (world.scenery.failures ?? 0) - loadFailures;
+  if (!navigator.onLine || (waited > 12000 && failing > 8) || waited > 60000) {
+    fail('The map data did not load. Check your internet connection and try again, or fly Clearfield, which works offline.');
+  }
+}
+
+const shortFinal = () => (choice.pace === 'quick' ? 5500 : Infinity);
+
+function endFlightAids() {
+  pilot.release();
+  pilot.hold = null;
+  warp = rate = 1;
+  nav = null;
+  notice.until = 0;
+  pathway.setRoute(null);
+}
+
+function endTaxi() {
+  if (!taxi) return;
+  scene.remove(taxi.group);
+  taxi.dispose();
+  taxi = null;
+  craft.taxiing = false;
+}
+
+function toMenu() {
+  loadToken++;
+  endTaxi();
+  crew.hush();
+  endFlightAids();
+  route = null;
+  state = 'menu';
+  const { env } = craft;
+  if (world.scenery instanceof RealScenery) world.scenery.recentre(env.airport.lat, env.airport.lon);
+  craft.reset('takeoff', env.airport.runways[0].ends[0]);
+  refreshMenu();
+  show('menu');
+}
+
+function start() {
+  // Elevation has now arrived, so heights and approach clearance are final.
+  craft.reset(mode === 'approach' ? 'approach' : 'takeoff', runwayEnd, shortFinal());
+  route?.reset();
+  pathway.setRoute(route);
+  bob.reset();
+  ptu.reset();
+  trip = { journey: new Journey(), takeoff: mode !== 'approach', called: {}, agl: Infinity, welcomed: mode === 'approach' };
+  look.yaw = look.pitch = 0;
+  crew.set({ line: LIVERIES[choice.livery].name, city: route ? city(route.to) : '', here: '' });
+  const here = home(), type = TYPES[choice.type], gate = mode !== 'approach' && choice.begin === 'gate';
+  if (here) {
+    const path = gate ? here.field.plan(runwayEnd, type.span, type.length) : null;
+    if (path) {
+      path.type = type;
+      path.span = type.span;
+      taxi = new Taxi(path, type, craft.env.groundHeight);
+      scene.add(taxi.group);
+      taxi.place(craft);
+      craft.spool = [0, 0];
+    }
+    here.ramp.ready(path);
+    if (mode === 'approach') here.ramp.welcome(runwayEnd, type);
+    else if (!path) here.ramp.traffic.launch(runwayEnd);
+  }
+  resume();
+  if (taxi) crew.cabin('boarding');
+  else crew.cabin(mode === 'approach' ? 'landing' : 'depart');
+  if (gate && !taxi) say('No taxi route is known here, so you start on the runway', 6);
+  if (route?.room < 60) say('Mountains block this path. Climb over them by hand, or restart from another runway', 14);
+}
+
+function resume() {
+  keys.clear();
+  snap = true;
+  shake = 0;
+  state = 'fly';
+  sound.start();
+  show(null);
+}
+
+const say = (text, seconds = 5) => { notice = { text, until: time + seconds }; };
+
+// Straight to the start of the runway, ready for take-off.
+function skipTaxi(text = '') {
+  if (!text) { trip.journey.skip('out'); text = 'Lined up and ready for take-off'; }
+  endTaxi();
+  craft.reset('takeoff', runwayEnd);
+  craft.input.brake = false;
+  home()?.ramp.traffic.launch(runwayEnd);
+  crew.hush();
+  crew.cabin('depart');
+  snap = true;
+  say(text, 4);
+}
+
+function startEngines() {
+  if (!taxi || taxi.phase !== 'gate') return;
+  if (taxi.start()) say('Starting the right engine, then the left', 4);
+}
+
+function pushBack() {
+  if (taxi.engines === 'on') return taxi.push();
+  say(taxi.engines === 'off' ? 'Press E to start the engines first' : 'Wait until both engines are running', 3);
+}
+
+function toggleAutopilot() {
+  if (taxi && taxi.phase !== 'gate') { taxi.auto = !taxi.auto; return say(taxi.auto ? 'Automatic taxi is on' : 'You steer: A and D, thrust with W and S', 4); }
+  if (taxi) return taxi.engines === 'off' ? startEngines() : pushBack();
+  if (pilot.on) return releaseAutopilot('Autopilot off. You have control');
+  if (craft.onGround || craft.agl < 45) return say('Autopilot works after take-off, above 150 ft', 3);
+  if (route && nav?.at?.toGo < 3000) return say('Too close to the runway for the autopilot', 3);
+  keys.clear();
+  pilot.engage(craft);
+  say(route ? 'Autopilot is following the route' : 'Autopilot is holding heading and altitude', 4);
+}
+
+function releaseAutopilot(text) {
+  pilot.release();
+  warp = 1;
+  craft.input.pitch = craft.input.roll = 0;
+  say(text, 5);
+}
+
+// Fastest safe time speed-up here: full speed high up, less near the ground and the runway.
+function warpLimit() {
+  if (!pilot.on || craft.agl < 200) return 1;
+  const toGo = nav?.at?.toGo ?? Infinity;
+  if (toGo < 6500) return 1;
+  if (toGo < 26000 || craft.agl < 450) return 4;
+  return toGo < 60000 || craft.agl < 1500 ? 16 : 64;
+}
+
+function targetRate() {
+  let base = 1;
+  if (choice.pace === 'quick') {
+    // Slower for the last metres, where the flare needs care.
+    base = taxi?.phase === 'gate' ? 1 : craft.onGround ? 1.7 : 1.35 + 0.95 * Math.min(1, Math.max(0, (craft.agl - 12) / 70));
+    if (pilot.on) base = Math.max(base, Math.min(4, warpLimit()));
+  }
+  return Math.max(base, Math.min(warp, warpLimit()));
+}
+
+function changeWarp() {
+  if (!pilot.on) return say('Turn on the autopilot with Z first, then speed up time', 4);
+  warp = warp >= 64 ? 1 : warp * 4;
+  if (warp > warpLimit()) say(`Time will run ${warp} times faster when it is safe`, 3);
+}
+
+function skipTarget() {
+  const { s } = nav.at, down = route.descent - 6000;
+  return choice.pace === 'real' && s < down - 15000 ? down : route.total - ARRIVAL;
+}
+
+const canSkip = () => !!route && !!nav?.at && !craft.onGround && craft.agl > 250 && nav.at.s > 4000 && nav.at.s < skipTarget() - 8000;
+
+// Jumps along the route to just before the descent, or to the start of the arrival.
+function skipAhead() {
+  if (taxi?.arrival) {
+    if (taxi.phase === 'taxi') { trip.journey.skip('in'); taxi.finish(craft); snap = true; }
+    return;
+  }
+  if (taxi) return skipTaxi();
+  if (!canSkip()) return;
+  const { ground } = world.scenery, target = skipTarget(), p = route.at(target, ground.pr), ll = ground.pr.toLatLon(p.x, p.z);
+  const arrival = route.total - target < 26000;
+  world.scenery.recentre(ll.lat, ll.lon);
+  const q = route.at(target, ground.pr);
+  craft.pos.set(q.x, q.h + 3.4, q.z);
+  const v = (arrival ? 200 : 250) / KT / Math.sqrt(craft.density);
+  craft.vel.set(Math.cos(q.th) * v, q.slope * v, Math.sin(q.th) * v);
+  craft.euler.set(0.04, -q.th - Math.PI / 2, 0);
+  craft.quat.setFromEuler(craft.euler);
+  craft.rate.set(0, 0, 0);
+  craft.flaps = craft.flapPos = arrival ? 1 : 0;
+  craft.gearDown = false;
+  craft.gearPos = 0;
+  craft.spoiler = false;
+  craft.throttle = craft.engine = arrival ? 0.25 : 0.6;
+  warp = rate = 1;
+  ground.update(q.x, q.z);
+  beginLoading(arrival ? `Arriving at ${city(route.to)}` : `Descent to ${city(route.to)}`, () => {
+    pilot.engage(craft);
+    resume();
+    say(arrival ? 'Autopilot is on. You land from 600 ft' : 'Autopilot is on. The descent starts shortly', 5);
+  });
+}
+
+// Keeps the origin near the aircraft so long flights stay accurate.
+function followOrigin() {
+  if (!(world.scenery instanceof RealScenery)) return;
+  const { x, z } = craft.pos, d = Math.hypot(x, z);
+  if (d < 60000 || (craft.agl < 900 && d < 200000)) return;
+  const { pr } = world.scenery.ground, ll = pr.toLatLon(x, z);
+  world.scenery.recentre(ll.lat, ll.lon);
+  const p = pr.toXZ(ll.lat, ll.lon);
+  craft.pos.x = p.x; craft.pos.z = p.z;
+  world.shiftClouds(p.x - x, p.z - z);
+  world.scenery.ground.update(p.x, p.z);
+}
+
+function setPaused(p) {
+  if (p && state === 'fly') { state = 'pause'; keys.clear(); show('pause'); crew.pause(true); }
+  else if (!p && state === 'pause') { state = 'fly'; show(null); crew.pause(false); }
+}
+
+function finish() {
+  state = 'result';
+  pilot.release();
+  warp = 1;
+  const crash = craft.crashed;
+  if (crash) crew.hush();
+  if (crash) {
+    $('rTitle').textContent = 'Crashed';
+    $('rText').textContent = `${crash}.`;
+  } else {
+    const l = trip.landing ?? craft.landed, all = trip.journey.total(), arrived = route && l.name?.startsWith(`${route.to[0]} `);
+    $('rTitle').textContent = all ? `${all.grade}: ${all.score}/100` : 'Flight finished';
+    $('rText').textContent = route && l.runway && !arrived ? `You landed at ${l.name}, not at ${city(route.to)}.`
+      : !l.runway ? 'You touched down off the runway.'
+      : taxi?.arrival ? `${arrived ? `Welcome to ${city(route.to)}. ` : ''}Parked with the engines off.`
+      : 'Down safely.';
+  }
+  const rows = trip.journey.rows().map((r) => [r.name, r.skipped ? 'Skipped' : `${r.score}/100`, r.note]), l = trip.landing ?? craft.landed;
+  if (!crash && l) rows.push(['Touchdown', `${Math.round(l.sink * FPM)} ft/min, ${Math.round(l.speed * KT)} kt`, '']);
+  $('rStats').replaceChildren(...rows.flatMap(([k, v, note]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = v;
+    if (note) { const small = document.createElement('small'); small.textContent = note[0].toUpperCase() + note.slice(1); dt.append(small); }
+    return [dt, dd];
+  }));
+  show('result');
+}
+
+const actions = {
+  KeyF: () => { craft.flaps = Math.min(3, craft.flaps + 1); },
+  KeyV: () => { craft.flaps = Math.max(0, craft.flaps - 1); },
+  KeyG: () => craft.toggleGear(),
+  KeyX: () => { craft.spoiler = !craft.spoiler; },
+  KeyC: () => { cam = (cam + 1) % CAMS.length; snap = true; look.yaw = look.pitch = 0; },
+  KeyM: () => { sound.on = !sound.on; if (!sound.on) speechSynthesis?.cancel(); showMusic(); },
+  KeyR: () => prepare(mode),
+  KeyZ: toggleAutopilot,
+  KeyT: changeWarp,
+  KeyE: startEngines,
+  KeyN: skipAhead,
+  KeyL: () => cycle('time', TIMES),
+  KeyK: () => cycle('weather', WEATHER),
+};
+
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) return setPaused(state === 'fly');
+  if (state !== 'fly') return;
+  if (GAME_KEYS.has(e.code)) {
+    e.preventDefault();
+    if (pilot.on && e.code !== 'Space' && !e.repeat) releaseAutopilot('Autopilot off. You have control');
+    // A key still held from before, such as W on the way to the runway, must be pressed again.
+    if (!e.repeat) keys.add(e.code);
+    if (e.code === 'KeyW' && !e.repeat && taxi?.phase === 'gate') pushBack();
+  }
+  else if (!e.repeat) actions[e.code]?.();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); setPaused(true); });
+// Browsers allow sound only after the first click or key press.
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), { once: true, capture: true });
+let music = true;
+try { music = localStorage.getItem('music') !== 'off'; } catch { /* Storage may be blocked. */ }
+const showMusic = () => document.querySelectorAll('[data-music]').forEach((b) => { const on = music && sound.on; b.textContent = on ? 'Music on' : 'Music off'; b.setAttribute('aria-pressed', on); });
+document.querySelectorAll('[data-music]').forEach((b) => b.addEventListener('click', () => {
+  // Turning music on also undoes a mute made with M in flight.
+  music = !(music && sound.on);
+  if (music) sound.on = true;
+  try { localStorage.setItem('music', music ? 'on' : 'off'); } catch { /* The choice then lasts until the page closes. */ }
+  showMusic();
+}));
+showMusic();
+// Silent when the player has gone to another window or tab.
+const playMusic = () => sound.music?.update(music && sound.on && ['menu', 'loading', 'pause'].includes(state) && !document.hidden && document.hasFocus());
+document.addEventListener('visibilitychange', () => { playMusic(); if (document.hidden) setPaused(true); });
+
+for (const b of document.querySelectorAll('[data-start]')) b.addEventListener('click', () => prepare(b.dataset.start));
+$('resume').addEventListener('click', () => setPaused(false));
+for (const b of document.querySelectorAll('[data-again]')) b.addEventListener('click', () => prepare(mode));
+for (const b of document.querySelectorAll('[data-menu]')) b.addEventListener('click', toMenu);
+
+$('search').addEventListener('input', () => {
+  const text = $('search').value, hits = index.search(text);
+  $('results').replaceChildren(...hits.map((row) => {
+    const b = document.createElement('button'), code = document.createElement('b');
+    code.textContent = place(row);
+    b.append(code, ` ${row[2]}, ${row[4]}`);
+    b.addEventListener('click', () => pick(row));
+    return b;
+  }));
+  if (!hits.length && text.trim()) $('results').textContent = 'No airport found. Try a city or a code such as LHR.';
+});
+$('search').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('results').querySelector('button')?.click();
+});
+for (const b of document.querySelectorAll('[data-airport]')) b.addEventListener('click', () => pick(index.find(b.dataset.airport) ?? null));
+for (const b of document.querySelectorAll('[data-trip]')) b.addEventListener('click', () => { choice.trip = b.dataset.trip; choice.slot = choice.trip === 'route' ? 'to' : 'from'; refreshMenu(); });
+for (const b of document.querySelectorAll('.slot')) b.addEventListener('click', () => { choice.slot = b.id; refreshMenu(); $('search').focus(); });
+for (const id of ['rwy', 'rwyTo']) $(id).addEventListener('change', refreshMenu);
+for (const [key, t] of Object.entries(TYPES)) $('type').append(new Option(t.name, key));
+for (const [id, set] of [['time', TIMES], ['weather', WEATHER], ['pace', { quick: { name: 'Quick' }, real: { name: 'Real time' } }],
+  ['begin', { gate: { name: 'Terminal gate' }, runway: { name: 'Runway' } }]]) {
+  $(id).append(...Object.entries(set).map(([key, v]) => new Option(v.name, key)));
+  $(id).addEventListener('change', () => { choice[id] = $(id).value; applyConditions(); refreshMenu(); });
+}
+$('type').addEventListener('change', () => { choice.type = $('type').value; dress(); refreshMenu(); });
+for (const [key, l] of Object.entries(LIVERIES)) {
+  if (l.hidden) continue;
+  const b = document.createElement('button'), chip = document.createElement('i');
+  chip.style.background = `linear-gradient(115deg, ${l.tail} 60%, ${l.bands[0]} 60%)`;
+  b.dataset.livery = key;
+  b.append(chip, l.name);
+  b.addEventListener('click', () => { choice.livery = key; dress(); refreshMenu(); });
+  $('liveries').append(b);
+}
+for (const [id, act] of [['navAp', toggleAutopilot], ['navWarp', changeWarp], ['navSkip', skipAhead]]) {
+  // Keep keyboard focus on the game, or Space would press the button again.
+  $(id).addEventListener('pointerdown', (e) => e.preventDefault());
+  $(id).addEventListener('click', () => { act(); $(id).blur(); });
+}
+fillSlot('from');
+fillSlot('to');
+dress();
+applyConditions();
+refreshMenu();
+
+let drag = null;
+$('view').addEventListener('pointerdown', (e) => { drag = e.pointerId; $('view').setPointerCapture(drag); });
+$('view').addEventListener('pointermove', (e) => {
+  if (drag !== e.pointerId) return;
+  if (inside()) {
+    const k = camera.fov / innerHeight * DEG;
+    look.yaw = Math.max(-1.9, Math.min(1.9, look.yaw + e.movementX * k));
+    look.pitch = Math.max(-0.9, Math.min(0.9, look.pitch + e.movementY * k));
+    return;
+  }
+  cam = ORBIT;
+  orbit.yaw -= e.movementX * 0.006;
+  orbit.pitch = Math.max(-0.2, Math.min(1.4, orbit.pitch + e.movementY * 0.005));
+});
+for (const t of ['pointerup', 'pointercancel']) $('view').addEventListener(t, () => { drag = null; });
+$('view').addEventListener('wheel', (e) => {
+  e.preventDefault();
+  orbit.dist = Math.max(25, Math.min(250, orbit.dist * Math.exp(e.deltaY * 0.001)));
+}, { passive: false });
+
+// Tells the player how a phase went.
+const report = (r, more = '') => say(`${r.name}: ${r.score}/100${r.note ? `, ${r.note}` : ''}${more}`, 6);
+
+// Feeds the score with what the player is doing now.
+function judge(dt) {
+  const { journey: j } = trip, a = craft;
+  if (taxi) {
+    if (taxi.phase !== 'taxi') return;
+    j.begin(taxi.arrival ? 'in' : 'out');
+    return j.taxi(dt, a, { auto: taxi.auto, away: taxi.s > 30 ? taxi.away : 0, crossed: !taxi.cleared && taxi.toHold < -6 });
+  }
+  if (a.onGround && a.touchdown && (a.landed || a.speed < 15.5)) return;
+  if (a.onGround && !a.hasFlown && a.throttle > 0.3) j.begin('takeoff');
+  if (j.phase === 'takeoff') {
+    j.takeoff(dt, a, a.onGround ? (a.pos.x - runwayEnd.x) * -runwayEnd.dz + (a.pos.z - runwayEnd.z) * runwayEnd.dx : 0);
+    if (a.agl * FT > 1000) report(j.end());
+  } else if (!a.onGround && a.hasFlown) {
+    if (trip.takeoff || a.agl * FT > 2500) j.begin('flight');
+    if (j.phase === 'flight') j.flight(dt, a, nav?.at && nav.at.s > 9000 && nav.at.toGo > 9000 ? nav.at.cross : 0);
+  }
+}
+
+// Down to taxi speed after landing: score it, then show the way to a parking stand.
+function vacate() {
+  if (trip.asked || !craft.onGround || !craft.touchdown || !craft.hasFlown || (craft.speed > 15.5 && !craft.landed)) return;
+  const { x, z } = craft.pos, rw = craft.env.runwayAt(x, z), j = trip.journey;
+  if (!trip.landing) {
+    trip.landing = { ...craft.touchdown, stoppedOnRunway: !!rw };
+    trip.until = time + 15;
+    if (j.phase) j.end();
+    report(j.landing(trip.landing));
+  }
+  const l = rw && craft.touchdown.runway ? world.scenery.layoutOf(rw.airport.code) : null;
+  if (!l?.ramp.traffic.ready) {
+    // The airport's map may still be loading: wait for it, but not for ever.
+    trip.asked = !rw || time > trip.until;
+    if (!trip.asked) craft.landed = null;
+    return;
+  }
+  trip.asked = true;
+  const fx = -Math.sin(craft.euler.y), fz = -Math.cos(craft.euler.y), end = rw.ends.find((e) => e.dx * fx + e.dz * fz > 0.8), { type } = craft, { traffic: t, reserved } = l.ramp;
+  if (!end) return;
+  const free = (s) => !t.parked.some((p) => p.stand === s);
+  const path = (reserved && free(reserved) && l.field.arrive(craft.pos, end, reserved, type.length)) || l.field.arrival(craft.pos, end, type.span, type.length, free)
+    // Every stand is taken when the airport's map arrived late: one aircraft makes way.
+    || l.field.arrival(craft.pos, end, type.span, type.length);
+  if (!path) return;
+  path.type = type;
+  path.span = type.span;
+  t.yield(path);
+  if (path.stand !== reserved) l.ramp.furnish();
+  taxi = new Taxi(path, type, craft.env.groundHeight);
+  scene.add(taxi.group);
+  craft.throttle = 0;
+  craft.spoiler = false;
+  craft.flaps = 0;
+  craft.landed = null;
+  craft.hasFlown = false;
+  keys.delete('KeyS');
+  const name = LIVERIES[choice.livery].name;
+  crew.tower(`${name} 627, welcome. Follow the green line to your stand.`, `${name} 6 2 7, welcome. Follow the green line to your stand.`);
+}
+
+const spoken = (ident) => ident.replace(/\d/g, '$& ').replace('L', 'left').replace('R', 'right').replace('C', 'centre');
+
+// Crew announcements and flight deck calls, each at its moment.
+function announce() {
+  const a = craft, kt = a.ias * KT, { vr } = a.type, once = (k, on, act) => { if (on && !trip.called[k]) { trip.called[k] = true; act(); } };
+  const feet = a.agl * FT, was = trip.agl, call = (t) => { if (rate < 6) crew.call(t); };
+  trip.agl = feet;
+  if (trip.takeoff) {
+    if (taxi && !taxi.arrival) {
+      once('doors', taxi.phase === 'push', () => { crew.hush(); crew.cabin('doors'); crew.cabin('safety'); });
+      once('seats', taxi.phase === 'taxi' && taxi.toHold < 60, () => crew.cabin('depart'));
+    }
+    if (!taxi && a.onGround && a.throttle > 0.5) {
+      once('v1', kt > vr - 6, () => call('V one'));
+      once('rotate', kt > vr, () => call('Rotate'));
+    }
+    once('climb', a.hasFlown && feet > 2200, () => { crew.hush(); crew.cabin('climb'); });
+    once('bumps', a.hasFlown && feet > 3200 && bob.level > 0.5, () => crew.cabin('bumps'));
+  }
+  once('parked', taxi?.phase === 'parked', () => { crew.hush(); crew.cabin('parked'); });
+  once('skip', canSkip() && a.agl > 500, () => say('Press N to skip to the landing, or T to speed up time', 6));
+  const at = nav?.at;
+  if (at && !a.onGround) {
+    once('descent', at.s > Math.max(CLIMB, route.descent) || (at.toGo < ARRIVAL + 2000 && at.s > CLIMB), () => { crew.hush(); crew.cabin('descent'); });
+    once('landing', at.toGo < 8500, () => { crew.hush(); crew.cabin('landing'); });
+    if (!trip.welcomed && at.toGo < 9000) {
+      const l = world.scenery.layoutOf(route.to ? route.to[0] : 'CLEARFIELD'), end = l?.field.airport.runways.flatMap((r) => r.ends).find((e) => e.ident === route.end.ident);
+      if (end && l.ramp.traffic.ready) { trip.welcomed = true; l.ramp.welcome(end, craft.type); }
+    }
+  }
+  if (!a.onGround && a.hasFlown && a.vel.y < -0.5 && feet < 600 && (nav?.at ? nav.at.toGo < 4000 : true)) {
+    for (const h of [500, 100, 50, 40, 30, 20, 10]) if (was > h && feet <= h) { call(h === 20 && a.throttle > 0.12 ? 'Retard' : `${h}`); break; }
+  }
+  if (a.touchdown && a.onGround) {
+    once('clap', a.touchdown.runway && a.touchdown.sink * FPM < 260 && a.speed < 45, () => sound.applause());
+    once('arrived', a.speed < 22, () => {
+      const code = a.touchdown.name?.split(' ')[0], row = code && index.find(code);
+      crew.hush();
+      Object.assign(crew.facts, crew.place(row ? city(row) : ''));
+      crew.cabin('arrived');
+    });
+  }
+}
+
+// Other aircraft and the player's clearance.
+function traffic(dt) {
+  const { scenery } = world, list = scenery.details ? [...scenery.details.values()] : [scenery];
+  const g = craft.approachGuide(), rw = craft.env.runwayAt(craft.pos.x, craft.pos.z);
+  const end = g && !craft.onGround && Math.abs(g.lateral) < 8 ? craft.env.runways.flatMap((r) => r.ends).find((e) => e.ident === g.runway && e.rw.airport?.code === g.airport) ?? null : taxi?.arrival ? (rw ? taxi.path.end : null) : taxi || rw ? runwayEnd : null;
+  const player = { pos: craft.pos, yaw: craft.euler.y, onGround: craft.onGround, speed: craft.speed, end,
+    rolling: craft.onGround && (taxi && !taxi.arrival ? taxi.cleared : !!rw), final: !craft.onGround && g ? g.dist : Infinity, toHold: taxi && !taxi.arrival ? taxi.toHold : 0 };
+  for (const l of list) {
+    if (!l.ramp) continue;
+    const { airport } = l.field;
+    if (Math.hypot(airport.x - craft.pos.x, airport.z - craft.pos.z) > 25000) continue;
+    l.ramp.update(dt, player);
+    if (state === 'fly' && craft.agl < 30 && !(taxi && taxi.phase !== 'taxi') && l.ramp.traffic.hit(craft, craft.type)) craft.crashed = 'Hit another aircraft';
+  }
+  if (!taxi || taxi.phase !== 'taxi' || taxi.arrival) return;
+  const { traffic: t } = home()?.ramp ?? {};
+  const ahead = t?.movers.find((m) => m.on && m.pts === taxi.path.pts && m.phase === 'taxi');
+  taxi.limit = ahead ? ahead.s - 62 : Infinity;
+  if (!taxi.cleared && taxi.toHold < 130 && !ahead && (!t || t.clear(runwayEnd.rw))) {
+    taxi.cleared = true;
+    const name = LIVERIES[choice.livery].name;
+    crew.tower(`${name} 627, runway ${spoken(runwayEnd.ident).replace(/(\d) (?=\d)/g, '$1').trim()}, cleared for take-off.`, `${name} 6 2 7, runway ${spoken(runwayEnd.ident)}, cleared for take-off.`);
+  }
+}
+
+// Runs pushback and taxi. Returns true while the aircraft is on its stand or the tug.
+function ground(dt) {
+  const on = (k) => (keys.has(k) ? 1 : 0), side = on('KeyD') + on('ArrowRight') - on('KeyA') - on('ArrowLeft');
+  if (taxi.auto && side) { taxi.auto = false; say('You steer: A and D, thrust with W and S', 3); }
+  taxi.update(craft, dt, on('KeyW') - on('KeyS'), Math.max(-1, Math.min(1, side)), keys.has('Space'));
+  if (taxi.arrival) {
+    if (taxi.phase !== 'taxi' && trip.journey.phase === 'in') report(trip.journey.end());
+    if (taxi.phase === 'done') finish();
+    return taxi.phase !== 'taxi';
+  }
+  if (taxi.phase === 'done') {
+    const r = trip.journey.phase === 'out' ? trip.journey.end() : null;
+    if (taxi.back) { skipTaxi('Rolled back along the runway. Ready for take-off'); return true; }
+    endTaxi();
+    craft.input.yaw = 0;
+    craft.throttle = 0.05;
+    keys.delete('KeyW');
+    if (r) report(r, '. Lined up: hold W for full throttle'); else say('Lined up. Hold W for full throttle', 4);
+    return false;
+  }
+  return taxi.phase !== 'taxi';
+}
+
+function readInput(dt) {
+  const axis = (neg, pos) => (keys.has(pos) ? 1 : 0) - (keys.has(neg) ? 1 : 0);
+  const i = craft.input;
+  // Gentler controls when time runs fast, so the aircraft feels the same in the hand.
+  const soft = 1 / Math.sqrt(rate);
+  i.pitch = axis('ArrowUp', 'ArrowDown') * soft;
+  i.roll = axis('ArrowLeft', 'ArrowRight') * soft;
+  i.yaw = axis('KeyA', 'KeyD') * (craft.onGround ? 1 : soft);
+  i.brake = keys.has('Space');
+  i.reverse = keys.has('KeyS');
+  craft.throttle = Math.max(0, Math.min(1, craft.throttle + axis('KeyS', 'KeyW') * dt * 0.45));
+}
+
+const tilt = new THREE.Euler(0, 0, 0, 'YXZ'), turn = new THREE.Quaternion();
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+function placeCamera(dt) {
+  // From outside, the camera follows the true position, so the aircraft can be seen to move about.
+  const p = inside() ? plane.position : craft.pos, size = plane.userData.length;
+  camera.up.set(0, 1, 0);
+  // A wider view near the ground makes speed easier to feel.
+  let fov = 60 + 12 * Math.min(1, craft.speed / 75) * Math.max(0, 1 - craft.agl / 500);
+  if (state === 'menu' || state === 'loading') {
+    fov = 60;
+    const t = time * 0.06 + 2.5;
+    camera.position.set(p.x + Math.cos(t) * size * 1.4, p.y + size * 0.17, p.z + Math.sin(t) * size * 1.4);
+    camera.lookAt(p);
+  } else if (cam === 0) {
+    v1.set(0, 0, -1).applyQuaternion(craft.quat);
+    v1.y *= 0.6;
+    v2.copy(p).addScaledVector(v1.normalize(), -size * 1.2);
+    v2.y += size * 0.25;
+    // Smooth the offset, not the position, so speed adds no lag.
+    v2.sub(p);
+    if (snap) camPos.copy(v2);
+    else camPos.lerp(v2, 1 - Math.exp(-dt * 3));
+    camera.position.copy(p).add(camPos);
+    camera.lookAt(v2.copy(p).addScaledVector(v1, 25));
+  } else if (inside()) {
+    const seat = cam === SEAT;
+    camera.position.copy(seat ? plane.userData.seat : plane.userData.eye);
+    if (!seat) camera.position.x -= 0.53;
+    camera.position.applyQuaternion(plane.quaternion).add(p);
+    const room = seat ? cabin.group : cockpit.group;
+    room.position.copy(camera.position);
+    room.quaternion.copy(plane.quaternion);
+    camera.quaternion.copy(plane.quaternion).multiply(turn.setFromEuler(seat ? tilt.set(look.pitch - 0.06, look.yaw + 1.02, 0) : tilt.set(look.pitch - 0.13, look.yaw, 0)));
+    fov = seat ? 62 : 64;
+    // Runway joints and rough air are felt in the seat.
+    const bump = craft.onGround ? Math.min(0.018, craft.speed * 0.00022) : bob.level * 0.006 + bob.jolt * 0.02;
+    camera.position.y += (Math.random() - 0.5) * bump;
+  } else if (cam === ORBIT) {
+    const far = orbit.dist * size / 36, c = Math.cos(orbit.pitch) * far;
+    const yaw = orbit.yaw + craft.euler.y;
+    camera.position.set(p.x + Math.sin(yaw) * c, p.y + Math.sin(orbit.pitch) * far, p.z + Math.cos(yaw) * c);
+    camera.lookAt(p);
+  } else {
+    const { airport } = craft.env;
+    camera.position.set(airport.x + (airport.code === 'CLEARFIELD' ? 350 : 0), 0, airport.z - (airport.code === 'CLEARFIELD' ? 330 : 0));
+    camera.position.y = craft.env.groundHeight(camera.position.x, camera.position.z) + 60;
+    camera.lookAt(p);
+    fov = Math.max(3, Math.min(55, 3400 / camera.position.distanceTo(p)));
+  }
+  snap = false;
+  const floor = craft.env.groundHeight(camera.position.x, camera.position.z) + 1.5;
+  if (camera.position.y < floor) camera.position.y = floor;
+  if (shake > 0.01) {
+    camera.position.y += (Math.random() - 0.5) * shake * (inside() ? 0.05 : 1);
+    shake *= Math.exp(-dt * 5);
+  }
+  // Shift the picture up so the instrument deck does not hide the aircraft.
+  const front = state === 'menu' || state === 'loading';
+  const lift = front || inside() ? 0 : 0.12;
+  const near = inside() ? 0.05 : 0.3;
+  if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
+  camera.setViewOffset(innerWidth, innerHeight, front && innerWidth > 800 ? -innerWidth * 0.24 : 0, innerHeight * lift, innerWidth, innerHeight);
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  plane.visible = !(inside() && cam === COCKPIT);
+  cockpit.group.visible = inside() && cam === COCKPIT;
+  cabin.group.visible = inside() && cam === SEAT;
+}
+
+const far = (m) => (Math.abs(m) < 1852 ? `${Math.round(Math.abs(m) / 50) * 50} m` : `${(Math.abs(m) / 1852).toFixed(1)} NM`);
+
+function taxiHint() {
+  if (taxi.phase === 'gate') return taxi.engines === 'off' ? 'Doors closed. Press E to start the engines, or N to skip to the runway' : taxi.engines === 'starting' ? 'Engines starting' : 'Both engines running. Press W to push back';
+  if (taxi.phase === 'push') return 'The tug is pushing you back';
+  if (taxi.phase !== 'taxi') return taxi.phase === 'dock' ? 'Parking' : 'Engines shutting down';
+  const t = taxi.nextTurn(), kt = craft.speed * KT, metres = (m) => `${Math.round(Math.max(0, m) / 10) * 10} m`;
+  if (taxi.away > 22 && taxi.s > 30) return 'Return to the green line';
+  if (!taxi.cleared && taxi.toHold < 140) return home()?.ramp.traffic.clear(runwayEnd.rw) ? 'Slow down for the red bar' : 'Stop at the red bar. Another aircraft is using the runway';
+  if (!taxi.arrival && taxi.cleared && taxi.toHold < 60) return 'Cleared for take-off. Follow the line onto the runway';
+  if (taxi.auto) return 'Automatic taxi. Press Z to steer yourself';
+  if (kt < 1 && craft.throttle < 0.1) return 'Hold W to roll, steer with A and D, brake with Space, or press Z for automatic taxi';
+  if (taxi.arrival && taxi.path.length - taxi.s < 90) return kt > 9 ? 'Slow down for your stand: S and Space' : 'Roll gently onto your stand';
+  if (t && t.distance < 160) return `${t.right ? 'Right' : 'Left'} turn ${t.distance < 30 ? 'now' : `in ${metres(t.distance)}`}. Keep below 14 kt`;
+  return `Follow the green line. ${taxi.arrival ? `Parking in ${metres(taxi.path.length - taxi.s)}` : `Runway in ${metres(taxi.toHold)}`}`;
+}
+
+function hint() {
+  const a = craft, kt = a.ias * KT, g = a.approachGuide(), { vr, vref } = a.type;
+  if (a.stallWarn) return ['STALL: nose down, add power', true];
+  if (!a.onGround && a.vel.y < -4 && a.agl / -a.vel.y < 14 && !(g && Math.abs(g.lateral) < 4 && g.vertical > -1.2)) return ['PULL UP', true];
+  if (!a.onGround && !a.gearDown && a.agl < 200 && a.vel.y < -1) return ['GEAR NOT DOWN: press G', true];
+  if (kt > 340) return ['OVERSPEED: reduce throttle', true];
+  if (nav?.at && !a.onGround && a.agl < 170 && nav.at.s > 14000 && nav.at.toGo > 14000) return ['TERRAIN: climb now', true];
+  if (time < notice.until) return [notice.text, false];
+  if (taxi) return [taxiHint(), false];
+  if (a.onGround && a.hasFlown) return [a.speed > 15.5 ? 'Hold Space to brake, hold S for reverse thrust' : trip.landing && !trip.asked ? 'Stop with Space. Waiting for a parking stand' : 'Stop with Space', false];
+  if (a.onGround) {
+    if (a.throttle < 0.8 && kt < 60) return ['Hold W for full throttle', false];
+    return kt < vr - 4 ? [`Keep centred with A and D. Lift off at ${vr} kt`, false] : ['Hold ↓ to lift the nose', false];
+  }
+  if (pilot.on) return [rate > 5 ? `Time is running ${Math.round(rate)} times faster` : '', false];
+  const at = nav?.at, landing = at ? at.toGo < 15000 : true;
+  if (at && !landing) {
+    if (a.gearDown && at.s < route.total / 2) return ['Press G to raise the gear', false];
+    if (a.flaps > 0 && kt > vref + 45 && at.s < route.total / 2) return ['Press V to raise the flaps', false];
+    if (Math.abs(at.cross) > 260) return [`The path is ${far(at.cross)} to your ${at.cross > 0 ? 'left' : 'right'}`, false];
+    const off = at.h + 3.4 - a.pos.y;
+    if (Math.abs(off) > 90) return [`${off > 0 ? 'Climb' : 'Descend'} ${Math.round(Math.abs(off) * FT / 50) * 50} ft to the path`, false];
+    return [at.s < 14000 ? 'Fly through the gates, or press Z for autopilot' : '', false];
+  }
+  if (g && Math.abs(g.lateral) < 8 && a.vel.y < 1.5 && landing) {
+    if (!a.gearDown) return ['Press G to lower the gear', false];
+    if (a.agl < 15) return ['Throttle to idle, ease the nose up with ↓', false];
+    if (a.flaps < 3 && kt < 200) return ['Press F for full flaps', false];
+    if (Math.abs(g.lateral) > 1) return [g.lateral > 0 ? 'Runway is to the left' : 'Runway is to the right', false];
+    if (g.vertical > 0.5) return ['Too high: lower the nose, reduce power', false];
+    if (g.vertical < -0.5) return ['Too low: raise the nose, add power', false];
+    if (kt > vref + 17) return [`Too fast: reduce throttle, aim for ${vref} kt`, false];
+    if (kt < vref - 10) return [`Too slow: add throttle, aim for ${vref} kt`, false];
+    return [`On glide path. Hold ${vref} kt`, false];
+  }
+  if (a.gearDown && a.agl > 25 && a.vel.y > 1) return ['Press G to raise the gear', false];
+  if (a.flaps > 0 && kt > 180 && a.vel.y > 1) return ['Press V to raise the flaps', false];
+  return ['', false];
+}
+
+function panel() {
+  const a = craft;
+  $('thr').style.transform = `scaleY(${a.reversing ? 0.3 : a.throttle})`;
+  $('eng').style.bottom = `${a.engine * 100}%`;
+  $('thrBox').classList.toggle('rev', a.reversing);
+  $('thrText').textContent = a.reversing ? 'REV' : `${Math.round(a.throttle * 100)}%`;
+  const set = (id, text, on, warn) => {
+    $(id).textContent = text;
+    $(id).className = warn ? 'warn' : on ? 'on' : '';
+  };
+  set('sFlaps', flapName(a.flaps), a.flaps > 0, Math.abs(a.flapPos - a.flaps) > 0.05);
+  const moving = a.gearPos > 0.02 && a.gearPos < 0.98;
+  set('sGear', moving ? 'MOVING' : a.gearDown ? 'DOWN' : 'UP', a.gearDown, moving);
+  set('sSpoil', a.spoiler ? 'OUT' : 'IN', false, a.spoiler);
+  set('sBrake', a.input.brake ? 'ON' : 'OFF', a.input.brake);
+  $('sCam').textContent = CAMS[cam];
+  $('sSound').textContent = sound.on ? 'ON' : 'OFF';
+  $('hud').classList.toggle('inside', inside());
+  navPanel();
+  const [text, alert] = hint();
+  $('hint').textContent = text;
+  $('hint').hidden = !text || state === 'result';
+  $('hint').classList.toggle('alert', alert);
+}
+
+function navPanel() {
+  const at = nav?.at;
+  $('nav').classList.toggle('trip', !!at);
+  $('navTitle').textContent = route ? `${city(route.from)} to ${city(route.to)}` : 'Free flight';
+  if (at) {
+    $('navGo').textContent = `${(at.toGo / 1852).toFixed(at.toGo < 37000 ? 1 : 0)} NM, ${craft.onGround ? 'on the ground' : duration(at.toGo / Math.max(80, craft.speed) / rate)}`;
+    const turn = route.nextTurn(at.s), down = route.descent - at.s;
+    const nm = (m) => `${(m / 1852).toFixed(1)} NM`;
+    let next = `Runway ${route.end.ident} is straight ahead`;
+    if (turn && (turn.distance < Math.max(6000, down) || down < 0)) next = `${turn.distance < 400 ? 'Turning' : 'Turn'} ${turn.right ? 'right' : 'left'} to ${String(turn.heading).padStart(3, '0')}°${turn.distance < 400 ? '' : ` in ${nm(turn.distance)}`}`;
+    else if (down > 0) next = `Descend in ${nm(down)}`;
+    $('navNext').textContent = next;
+    $('navAim').textContent = `${(Math.round(at.h * FT / 100) * 100).toLocaleString('en')} ft, ${Math.round(nav.guide.speed)} kt`;
+  }
+  const { journey: j } = trip, last = j.rows().filter((r) => !r.skipped).at(-1);
+  $('navScore').textContent = j.phase ? `${PHASES[j.phase].name}: ${j.now}/100` : last ? `${last.name}: ${last.score}/100` : '';
+  $('navScore').hidden = !$('navScore').textContent;
+  $('navAp').textContent = pilot.on ? 'Autopilot on (Z)' : 'Autopilot (Z)';
+  $('navAp').setAttribute('aria-pressed', pilot.on);
+  $('navWarp').textContent = `Time ${rate < 5 ? Math.round(rate * 10) / 10 : Math.round(rate)}× (T)`;
+  $('navWarp').setAttribute('aria-pressed', warp > 1);
+  if (taxi) {
+    const left = Math.max(0, taxi.arrival ? taxi.path.length - taxi.s : taxi.toHold), gate = taxi.phase === 'gate', where = taxi.arrival ? 'parking' : `runway ${runwayEnd.ident}`;
+    $('navTitle').textContent = `${route ? `${city(route.from)} to ${city(route.to)}` : 'Free flight'}, ${gate ? 'at the gate' : taxi.phase === 'push' ? 'pushback' : taxi.phase !== 'taxi' ? 'parked' : `taxi ${Math.round(craft.speed * KT)} kt, ${Math.round(left / 10) * 10} m to ${where}`}`;
+    $('nav').classList.remove('trip');
+    $('navAp').textContent = gate ? (taxi.engines === 'off' ? 'Start engines (E)' : taxi.engines === 'on' ? 'Push back (W)' : 'Engines starting') : taxi.auto ? 'Auto taxi on (Z)' : 'Auto taxi (Z)';
+    $('navAp').setAttribute('aria-pressed', !gate && taxi.auto);
+    $('navSkip').hidden = taxi.arrival && taxi.phase !== 'taxi';
+    $('navSkip').textContent = taxi.arrival ? 'Skip to parking (N)' : 'Skip to runway (N)';
+    return;
+  }
+  $('navSkip').hidden = !canSkip();
+  $('navSkip').textContent = canSkip() && skipTarget() > route.total - ARRIVAL - 1 ? 'Skip to landing (N)' : 'Skip to descent (N)';
+}
+
+// Lowers the resolution when frames are slow, and puts it back if that did not help,
+// for example when the browser itself limits the frame rate.
+const pace = { sum: 0, n: 0, before: 0, locked: false };
+function tuneQuality(dt) {
+  if (pace.locked || state !== 'fly' || dt >= 0.1) return;
+  pace.sum += dt;
+  if (++pace.n < 120) return;
+  const mean = pace.sum / pace.n;
+  pace.sum = pace.n = 0;
+  const set = (q) => { quality = q; resize(); };
+  if (pace.before && mean > pace.before * 0.92) {
+    pace.locked = true;
+    set(quality / 0.8);
+  } else if (mean > 0.022 && quality > 0.8) {
+    pace.before = mean;
+    set(quality * 0.8);
+  } else pace.before = 0;
+}
+
+const STEP = 1 / 120;
+let last = performance.now(), acc = 0, steps = 0;
+function frame(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+  last = now;
+  tuneQuality(dt);
+  tick(dt);
+  requestAnimationFrame(frame);
+}
+
+let held = false;
+function tick(dt) {
+  if (state !== 'pause') time += dt;
+  if (state === 'fly') {
+    if (taxi) { held = ground(dt * rate); if (state !== 'fly') return; } else { held = false; if (pilot.on) craft.input.brake = false; else readInput(dt); }
+    rate += (targetRate() - rate) * Math.min(1, dt * 2.5);
+    if (world.scenery instanceof RealScenery) world.scenery.hurry = rate > 30;
+    if (held) acc = 0; else acc += dt * rate;
+    judge(dt * rate);
+    announce();
+    while (acc >= STEP && !craft.crashed && !craft.landed) {
+      if (pilot.on && steps++ % 4 === 0) {
+        const { at } = pilot.fly(craft, route, STEP * 4);
+        // Hand over with the runway ahead, about 600 ft up.
+        if (at && at.toGo < 3400) releaseAutopilot('You have control. Land straight ahead');
+      }
+      craft.step(STEP);
+      acc -= STEP;
+    }
+    followOrigin();
+    const guide = route || pilot.on ? pilot.guide(craft, route) : null;
+    nav = guide && { route, at: guide.at, guide, active: !craft.onGround && (pilot.on || !guide.at || guide.at.toGo > 1500) };
+    pathway.update(craft, nav?.at, craft.env.pr);
+    vacate();
+    if (craft.contact) {
+      shake = Math.min(1.2, craft.contact.sink * 0.25);
+      bob.touch(craft.contact.sink);
+      if (craft.isPaved()) sound.screech(craft.speed);
+      sound.thump(craft.contact.sink);
+      craft.contact = null;
+    }
+    if (craft.crashed || craft.landed) { if (craft.crashed) { shake = 3; sound.thump(6); } finish(); }
+  }
+  if (state === 'fly' || state === 'result') traffic(dt * (state === 'fly' ? rate : 1));
+  plane.position.copy(craft.pos);
+  plane.quaternion.copy(craft.quat);
+  if (state === 'fly' || state === 'pause') {
+    if (state === 'fly') {
+      bob.update(dt, craft, world.weather.rough, rate);
+      if (bob.jolt > 0.35 && !bob.felt) sound.thump(bob.jolt * (inside() ? 1.5 : 0) - 1);
+      bob.felt = bob.jolt > 0;
+      // Outside views feel the hard knocks of a fast roll too.
+      if (craft.onGround && bob.knock > 0) { shake = Math.max(shake, bob.knock * 0.22); if (bob.knock > 0.45) sound.thump(bob.knock - 1.4); bob.knock = 0; }
+      craft.rough = Math.max(world.weather.rough, bob.level * 0.55);
+    }
+    plane.position.add(v1.set(bob.x, bob.y, 0).applyQuaternion(craft.quat));
+    plane.quaternion.multiply(turn.setFromEuler(tilt.set(bob.pitch, bob.yaw, bob.roll)));
+  }
+  plane.userData.flex(bob.wing);
+  plane.userData.update(craft, time, state === 'pause' ? 0 : dt);
+  placeCamera(dt);
+  world.update(craft.pos, camera, state === 'loading' ? 8 : 2);
+  const strike = world.weatherStep(camera, craft, cam !== TOWER && state !== 'menu' && state !== 'loading', state === 'pause' ? 0 : dt);
+  if (strike && state === 'fly') sound.thunder(strike);
+  if (state === 'loading') checkLoading();
+  const view = inside() ? cam : 0;
+  if (view === COCKPIT) cockpit.update(craft, night.value);
+  if (view === SEAT) cabin.update(taxi?.phase !== 'parked' && (craft.onGround || craft.agl < 700 || bob.level > 0.5), night.value * (craft.agl < 3000 && !(taxi?.phase === 'gate') ? 1 : 0.3));
+  if (state === 'fly' && taxi && choice.type === 'a320') {
+    const barks = ptu.update(dt, taxi.phase, craft.speed);
+    if (barks) sound.ptu(barks);
+  }
+  sound.update(craft, state !== 'fly', world.wet, view);
+  playMusic();
+  if (state !== 'menu' && state !== 'loading') { hud.draw(craft, nav); panel(); }
+  renderer.render(scene, camera);
+}
+
+world.update(craft.pos, camera, 30);
+show('menu');
+requestAnimationFrame(frame);
+// Used by automated play tests.
+// For tests and debugging; left out of the web version.
+if (DEV) window.__sim = { bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };

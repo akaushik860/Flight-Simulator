@@ -1,0 +1,54 @@
+// Time of day and weather presets, and shader pieces that react to darkness.
+export const night = { value: 0 };
+
+export const TIMES = {
+  day: { name: 'Day', sun: [-0.55, 0.62, 0.45], light: 0xfff0d8, power: 2.6, above: 0xcfe4f7, below: 0x72775a, fill: 1.5, haze: 0xbdd3e4, zenith: 0x2f6fb4, glow: 0xffd999, disc: 1, cloud: 0xffffff, grey: 0x909ba3, night: 0, stars: 0, exposure: 1.05, shine: 1 },
+  evening: { name: 'Evening', sun: [-0.86, 0.13, -0.42], light: 0xff9a52, power: 2.5, above: 0x9a92c4, below: 0x8a6e5c, fill: 1.45, haze: 0xe2a27c, zenith: 0x3a4a86, glow: 0xff8a3c, disc: 1.6, cloud: 0xf3b193, grey: 0x6f666e, night: 0.45, stars: 0, exposure: 1.05, shine: 0.6 },
+  night: { name: 'Night', sun: [0.42, 0.6, -0.55], light: 0x9fb6e6, power: 0.34, above: 0x33436b, below: 0x1a1d26, fill: 0.5, haze: 0x141d33, zenith: 0x050914, glow: 0xb9c8ee, disc: 0.45, cloud: 0x2a3348, grey: 0x10151d, night: 1, stars: 1, exposure: 1.25, shine: 0.09 },
+};
+
+// `cover` is how closed the cloud layer is; fog distances are in metres.
+export const WEATHER = {
+  clear: { name: 'Clear', cover: 0, rain: 0, storm: 0, rough: 0, dim: 1, fog: null },
+  rain: { name: 'Rain', cover: 1, rain: 0.6, storm: 0, rough: 0.3, dim: 0.95, fog: [900, 15000] },
+  storm: { name: 'Thunderstorm', cover: 1, rain: 1, storm: 1, rough: 1, dim: 0.62, fog: [500, 10000] },
+};
+
+const HASH = 'float lh(vec2 p){ p = mod(p, 512.); vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }';
+
+// Lights windows on the walls of a building material after dark.
+// `glass` also draws the panes as dark glass by day.
+export function litWindows(material, share = 0.45, glass = false) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = night;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSpot, vFace;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 spot = vec4(position, 1.); vFace = normal;
+        #ifdef USE_INSTANCING
+          spot = instanceMatrix * spot; vFace = mat3(instanceMatrix) * normal;
+        #endif
+        vSpot = (modelMatrix * spot).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uNight; varying vec3 vSpot, vFace;\n${HASH}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        ${glass ? `vec3 wall = abs(vFace);
+        if (wall.y < max(wall.x, wall.z)) {
+          vec2 g = vec2(wall.x > wall.z ? vSpot.z : vSpot.x, vSpot.y) / vec2(3.6, 3.2), h = fract(g);
+          float pane = step(.08, h.x) * step(h.x, .92) * step(.2, h.y) * step(h.y, .86), far = clamp(max(fwidth(g.x), fwidth(g.y)) * 1.4 - .3, 0., 1.);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07, .13, .18) + .05 * lh(floor(g)), mix(pane, .55, far) * .88);
+        }` : ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec3 face = abs(vFace);
+        if (uNight > .01 && face.y < max(face.x, face.z)) {
+          vec2 w = vec2(face.x > face.z ? vSpot.z : vSpot.x, vSpot.y) / vec2(3.6, 3.2), c = floor(w), f = fract(w);
+          float on = step(1. - ${share.toFixed(2)}, lh(c));
+          float pane = step(.2, f.x) * step(f.x, .8) * step(.25, f.y) * step(f.y, .8);
+          float blur = clamp(max(fwidth(w.x), fwidth(w.y)) * 1.4 - .3, 0., 1.);
+          totalEmissiveRadiance += vec3(1., .74, .42) * uNight * 1.1 * mix(on * pane, ${(share * 0.33).toFixed(3)}, blur);
+        }`);
+  };
+  // Without its own key, three.js would reuse one compiled version for every setting.
+  material.customProgramCacheKey = () => `windows ${share} ${glass}`;
+  return material;
+}

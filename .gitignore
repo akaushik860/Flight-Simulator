@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+
+# Made by `npm run build`
+/web/
+/flight-sim.html
+/*.zip
