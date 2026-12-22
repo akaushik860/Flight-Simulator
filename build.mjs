@@ -8,6 +8,10 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
 const open = process.argv.includes('--public');
 const bundle = async (options) => (await build({ bundle: true, minify: true, write: false, ...options })).outputFiles[0].text;
+const { umamiWebsiteId: site, domains } = JSON.parse(await readFile('web.config.json', 'utf8'));
+if (site && !/^[0-9a-f-]{36}$/i.test(site)) throw new Error('umamiWebsiteId in web.config.json is not a valid ID');
+// `data-domains` keeps test copies on other addresses out of the numbers.
+const tracker = site ? `\n<script defer src="https://cloud.umami.is/script.js" data-website-id="${site}" data-domains="${domains}"></script>` : '';
 const page = await readFile('src/index.html', 'utf8');
 
 const js = (await bundle({ entryPoints: ['src/main.js'], format: 'iife', define: { DEV: 'true' } })).replaceAll('</script', '<\\/script');
@@ -45,7 +49,7 @@ await writeFile('web/game.js', hidden);
 
 const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 await writeFile('web/index.html', page
-  .replace('<!--WEB-->', `<link rel="icon" href="icon.svg" type="image/svg+xml">${open ? '' : '\n<meta name="robots" content="noindex, nofollow">'}`)
+  .replace('<!--WEB-->', `<link rel="icon" href="icon.svg" type="image/svg+xml">${open ? '' : '\n<meta name="robots" content="noindex, nofollow">'}${tracker}`)
   .replace('<script>/*BUNDLE*/</script>', '<script type="module" src="game.js"></script>')
   .replace('<p id="build" hidden></p>', open ? '' : `<p id="build">Test build ${stamp}</p>`)
   .replace(/^\/\/ .*\n/gm, ''));
@@ -53,4 +57,4 @@ if (open) {
   await rm('web/robots.txt');
   await writeFile('web/_headers', (await readFile('web/_headers', 'utf8')).replace(/.*X-Robots-Tag.*\n/, ''));
 }
-console.log(`flight-sim.html ${(js.length / 1024).toFixed(0)} KB; web/ ${open ? 'public' : 'test'} build, game.js ${(game.length / 1024).toFixed(0)} KB, scrambled ${(hidden.length / 1024).toFixed(0)} KB`);
+console.log(`flight-sim.html ${(js.length / 1024).toFixed(0)} KB; web/ ${open ? 'public' : 'test'} build, game.js ${(game.length / 1024).toFixed(0)} KB, scrambled ${(hidden.length / 1024).toFixed(0)} KB, tracking ${site ? 'on' : 'off'}`);

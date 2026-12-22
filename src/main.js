@@ -13,6 +13,7 @@ import { Aircraft, KT, FT, FPM, DEG } from './physics.js';
 import { Hud, flapName } from './hud.js';
 import { Sound } from './audio.js';
 import { Taxi } from './taxi.js';
+import { track } from './stats.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
 import { Shake } from './shake.js';
@@ -278,6 +279,9 @@ function toMenu() {
   show('menu');
 }
 
+// The facts sent with every count: where, in what and how, never who.
+const flightFacts = () => ({ kind: mode === 'approach' ? 'landing practice' : route ? 'route' : 'free flight', from: choice.from?.[0] ?? 'CLEARFIELD', ...(route && { to: route.to[0] }), aircraft: choice.type, airline: LIVERIES[choice.livery].name, time: choice.time, weather: choice.weather });
+
 function start() {
   // Elevation has now arrived, so heights and approach clearance are final.
   craft.reset(mode === 'approach' ? 'approach' : 'takeoff', runwayEnd, shortFinal());
@@ -287,6 +291,7 @@ function start() {
   ptu.reset();
   trip = { journey: new Journey(), takeoff: mode !== 'approach', called: {}, agl: Infinity, welcomed: mode === 'approach' };
   look.yaw = look.pitch = 0;
+  track('flight-started', flightFacts());
   crew.set({ line: LIVERIES[choice.livery].name, city: route ? city(route.to) : '', here: '' });
   const here = home(), type = TYPES[choice.type], gate = mode !== 'approach' && choice.begin === 'gate';
   if (here) {
@@ -450,6 +455,7 @@ function finish() {
   warp = 1;
   const crash = craft.crashed;
   if (crash) crew.hush();
+  track(crash ? 'crashed' : 'flight-finished', { ...flightFacts(), ...(crash ? { reason: crash.split(':')[0] } : { score: trip.journey.total()?.score ?? 0, parked: !!taxi?.arrival }) });
   if (crash) {
     $('rTitle').textContent = 'Crashed';
     $('rText').textContent = `${crash}.`;
@@ -605,7 +611,7 @@ function judge(dt) {
   if (a.onGround && !a.hasFlown && a.throttle > 0.3) j.begin('takeoff');
   if (j.phase === 'takeoff') {
     j.takeoff(dt, a, a.onGround ? (a.pos.x - runwayEnd.x) * -runwayEnd.dz + (a.pos.z - runwayEnd.z) * runwayEnd.dx : 0);
-    if (a.agl * FT > 1000) report(j.end());
+    if (a.agl * FT > 1000) { report(j.end()); track('take-off', { score: j.done.takeoff.score, aircraft: choice.type }); }
   } else if (!a.onGround && a.hasFlown) {
     if (trip.takeoff || a.agl * FT > 2500) j.begin('flight');
     if (j.phase === 'flight') j.flight(dt, a, nav?.at && nav.at.s > 9000 && nav.at.toGo > 9000 ? nav.at.cross : 0);
@@ -621,6 +627,7 @@ function vacate() {
     trip.until = time + 15;
     if (j.phase) j.end();
     report(j.landing(trip.landing));
+    track('landing', { score: j.done.landing.score, runway: trip.landing.runway, aircraft: choice.type });
   }
   const l = rw && craft.touchdown.runway ? world.scenery.layoutOf(rw.airport.code) : null;
   if (!l?.ramp.traffic.ready) {

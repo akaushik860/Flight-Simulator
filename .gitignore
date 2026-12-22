@@ -5,3 +5,4 @@ node_modules/
 /web/
 /flight-sim.html
 /*.zip
+.claude/
