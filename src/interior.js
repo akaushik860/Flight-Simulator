@@ -128,7 +128,7 @@ export class Cockpit {
 export class Cabin {
   constructor(livery) {
     this.group = new THREE.Group();
-    const accent = LIVERIES[livery].tail, wall = lambert(0xe9e6df, { side: THREE.DoubleSide }), rim = lambert(0xf6f4ef), seat = lambert(accent), soft = lambert(0x363c44);
+    const accent = LIVERIES[livery].seat ?? LIVERIES[livery].tail, wall = lambert(0xe9e6df, { side: THREE.DoubleSide }), rim = lambert(0xf6f4ef), seat = lambert(accent), soft = lambert(0x363c44);
     // The wall is at x = -0.52 from the passenger's eye. Windows sit a little below eye level.
     const W = -0.52, pitch = 0.53, shape = new THREE.Shape();
     shape.moveTo(-2.4, -1.1); shape.lineTo(1.6, -1.1); shape.lineTo(1.6, 0.42); shape.lineTo(-2.4, 0.42);

@@ -62,7 +62,7 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const set = (p, v) => p.setTargetAtTime(v, t, 0.08);
-    set(this.master.gain, this.on && !silent ? 0.5 : 0);
+    set(this.master.gain, this.on && !silent ? 0.5 * (this.duck ?? 1) : 0);
     set(this.pump.gain, a.onGround && !a.crashed ? [0.5, 0.4, 0.75][inside] : 0);
     const e = a.crashed ? 0 : a.engine, v = a.speed;
     const rev = a.reversing ? 0.35 : 0;

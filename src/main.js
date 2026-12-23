@@ -14,12 +14,15 @@ import { Hud, flapName } from './hud.js';
 import { Sound } from './audio.js';
 import { Taxi } from './taxi.js';
 import { track } from './stats.js';
+import { Feedback } from './feedback.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
 import { Shake } from './shake.js';
 import { Crew } from './crew.js';
 import { Cockpit, Cabin } from './interior.js';
 import { lightTraffic } from './traffic.js';
+import { TAXI_THRUST } from './physics.js';
+import { Touch, phone, towards } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, logarithmicDepthBuffer: true });
@@ -52,6 +55,7 @@ const pilot = new Autopilot();
 const pathway = new Pathway();
 scene.add(pathway.group);
 const hud = new Hud($('pfd'), $('map'));
+const slimHud = new Hud($('pfdSlim'), $('mapSlim'), true);
 const sound = new Sound();
 const bob = new Shake();
 const ptu = new Ptu();
@@ -73,18 +77,38 @@ let snap = true;
 // `taxi` is the ground part of a departure, `trip` what the crew and passengers have gone through.
 let taxi = null, trip = null;
 let route = null, nav = null, warp = 1, rate = 1, notice = { text: '', until: 0 };
-let quality = Math.min(devicePixelRatio, 2);
+// Phone screens are so fine that 1.5 dots per point already look sharp.
+let quality = Math.min(devicePixelRatio, phone ? 1.5 : 2);
 
 function resize() {
   renderer.setPixelRatio(quality);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
+  document.body.classList.toggle('tall', innerHeight > innerWidth);
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
 resize();
 
 const keys = new Set();
+const touch = new Touch({
+  root: $('touch'), stick: $('stick'), lever: $('lever'), brake: $('tBrake'),
+  press: (code) => { if (code === 'KeyP') setPaused(state === 'fly'); else if (state === 'fly') actions[code]?.(); },
+  grab: () => { if (state === 'fly' && pilot.on) releaseAutopilot('Autopilot off. You have control'); },
+});
+// Touch controls appear with the first touch and make way for the keyboard when a flight key is pressed.
+function setTouch(on) {
+  if (touch.on === on) return;
+  touch.on = on;
+  document.body.classList.toggle('touch', on);
+  if (!on) touch.release();
+  // Small screens have no free corner: the full map credits go to the end of the menu, a short one stays in flight.
+  (on ? $('menu') : document.body).append($('credit'));
+  refreshMenu();
+}
+addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') setTouch(true); }, true);
+// Words for the controls in use now: keys, or what is on the screen.
+const by = (keyboard, onScreen) => (touch.on ? onScreen : keyboard);
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyS', 'KeyA', 'KeyD']);
 
 function show(id) {
@@ -124,7 +148,9 @@ function refreshMenu() {
   $('menu').classList.toggle('trip', trip);
   for (const b of document.querySelectorAll('[data-trip]')) b.setAttribute('aria-pressed', b.dataset.trip === choice.trip);
   for (const b of document.querySelectorAll('.slot')) b.setAttribute('aria-pressed', trip && b.id === choice.slot);
-  for (const b of document.querySelectorAll('[data-livery]')) b.setAttribute('aria-pressed', b.dataset.livery === choice.livery);
+  const paint = LIVERIES[choice.livery], [main, second] = paint.chip ?? [paint.tail, paint.bands[0]];
+  $('livery').value = choice.livery;
+  $('liveryChip').style.background = `linear-gradient(115deg, ${main} 60%, ${second} 60%)`;
   $('searchLabel').textContent = !trip ? 'Find an airport' : choice.slot === 'from' ? 'Find a departure airport' : 'Find an arrival airport';
   $('offline').hidden = trip;
   $('typeNote').textContent = TYPES[choice.type].note;
@@ -134,8 +160,8 @@ function refreshMenu() {
     else {
       const r = makeRoute(false);
       $('summary').textContent = choice.pace === 'quick'
-        ? `${Math.round(r.total / 1852)} NM. After take-off, T speeds up time and N skips to the landing.`
-        : `${Math.round(r.total / 1852)} NM, about ${duration(r.total / 200 + 240)} in real time. T speeds up time.`;
+        ? `${Math.round(r.total / 1852)} NM. After take-off, ${by('T speeds up time and N skips', 'you can speed up time or skip')} to the landing.`
+        : `${Math.round(r.total / 1852)} NM, about ${duration(r.total / 200 + 240)} in real time. ${by('T speeds', 'The Time button speeds')} up time.`;
     }
   }
 }
@@ -321,7 +347,16 @@ function resume() {
   shake = 0;
   state = 'fly';
   sound.start();
+  touch.release();
+  stayAwake();
   show(null);
+}
+
+// A phone would otherwise dim its screen while the autopilot flies.
+let awake = null;
+function stayAwake() {
+  if (awake && !awake.released) return;
+  navigator.wakeLock?.request('screen').then((lock) => { awake = lock; }, () => { /* Not allowed now, for example on low battery. */ });
 }
 
 const say = (text, seconds = 5) => { notice = { text, until: time + seconds }; };
@@ -330,6 +365,7 @@ const say = (text, seconds = 5) => { notice = { text, until: time + seconds }; }
 function skipTaxi(text = '') {
   if (!text) { trip.journey.skip('out'); text = 'Lined up and ready for take-off'; }
   endTaxi();
+  touch.drop();
   craft.reset('takeoff', runwayEnd);
   craft.input.brake = false;
   home()?.ramp.traffic.launch(runwayEnd);
@@ -346,11 +382,11 @@ function startEngines() {
 
 function pushBack() {
   if (taxi.engines === 'on') return taxi.push();
-  say(taxi.engines === 'off' ? 'Press E to start the engines first' : 'Wait until both engines are running', 3);
+  say(taxi.engines === 'off' ? by('Press E to start the engines first', 'Tap Start engines first') : 'Wait until both engines are running', 3);
 }
 
 function toggleAutopilot() {
-  if (taxi && taxi.phase !== 'gate') { taxi.auto = !taxi.auto; return say(taxi.auto ? 'Automatic taxi is on' : 'You steer: A and D, thrust with W and S', 4); }
+  if (taxi && taxi.phase !== 'gate') { taxi.auto = !taxi.auto; return say(taxi.auto ? 'Automatic taxi is on' : by('You steer: A and D, thrust with W and S', 'You steer with the stick, thrust with the lever'), 4); }
   if (taxi) return taxi.engines === 'off' ? startEngines() : pushBack();
   if (pilot.on) return releaseAutopilot('Autopilot off. You have control');
   if (craft.onGround || craft.agl < 45) return say('Autopilot works after take-off, above 150 ft', 3);
@@ -387,7 +423,7 @@ function targetRate() {
 }
 
 function changeWarp() {
-  if (!pilot.on) return say('Turn on the autopilot with Z first, then speed up time', 4);
+  if (!pilot.on) return say(by('Turn on the autopilot with Z first, then speed up time', 'Turn on the autopilot first, then speed up time'), 4);
   warp = warp >= 64 ? 1 : warp * 4;
   if (warp > warpLimit()) say(`Time will run ${warp} times faster when it is safe`, 3);
 }
@@ -445,8 +481,8 @@ function followOrigin() {
 }
 
 function setPaused(p) {
-  if (p && state === 'fly') { state = 'pause'; keys.clear(); show('pause'); crew.pause(true); }
-  else if (!p && state === 'pause') { state = 'fly'; show(null); crew.pause(false); }
+  if (p && state === 'fly') { state = 'pause'; keys.clear(); touch.release(); show('pause'); crew.pause(true); }
+  else if (!p && state === 'pause') { state = 'fly'; stayAwake(); show(null); crew.pause(false); }
 }
 
 function finish() {
@@ -499,6 +535,7 @@ addEventListener('keydown', (e) => {
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) return setPaused(state === 'fly');
   if (state !== 'fly') return;
   if (GAME_KEYS.has(e.code)) {
+    setTouch(false);
     e.preventDefault();
     if (pilot.on && e.code !== 'Space' && !e.repeat) releaseAutopilot('Autopilot off. You have control');
     // A key still held from before, such as W on the way to the runway, must be pressed again.
@@ -510,10 +547,15 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); setPaused(true); });
 // Browsers allow sound only after the first click or key press.
+// Touch screens count only a finished tap, and may stop the sound after a call or a visit to another app.
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), { once: true, capture: true });
+addEventListener('click', () => { if (sound.ctx?.state !== 'running') sound.start(); crew.unlock(); }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) crew.open = false; });
+new Feedback($('feedback'), () => ({ device: !touch.on ? 'computer' : Math.min(innerWidth, innerHeight) < 600 ? 'phone' : 'tablet' }));
 let music = true;
 try { music = localStorage.getItem('music') !== 'off'; } catch { /* Storage may be blocked. */ }
-const showMusic = () => document.querySelectorAll('[data-music]').forEach((b) => { const on = music && sound.on; b.textContent = on ? 'Music on' : 'Music off'; b.setAttribute('aria-pressed', on); });
+$('allSound').addEventListener('click', () => actions.KeyM());
+const showMusic = () => { $('allSound').textContent = sound.on ? 'Sound on' : 'Sound off'; $('allSound').setAttribute('aria-pressed', sound.on); return document.querySelectorAll('[data-music]').forEach((b) => { const on = music && sound.on; b.textContent = on ? 'Music on' : 'Music off'; b.setAttribute('aria-pressed', on); }); };
 document.querySelectorAll('[data-music]').forEach((b) => b.addEventListener('click', () => {
   // Turning music on also undoes a mute made with M in flight.
   music = !(music && sound.on);
@@ -558,13 +600,11 @@ for (const [id, set] of [['time', TIMES], ['weather', WEATHER], ['pace', { quick
 $('type').addEventListener('change', () => { choice.type = $('type').value; dress(); refreshMenu(); });
 for (const [key, l] of Object.entries(LIVERIES)) {
   if (l.hidden) continue;
-  const b = document.createElement('button'), chip = document.createElement('i');
-  chip.style.background = `linear-gradient(115deg, ${l.tail} 60%, ${l.bands[0]} 60%)`;
-  b.dataset.livery = key;
-  b.append(chip, l.name);
-  b.addEventListener('click', () => { choice.livery = key; dress(); refreshMenu(); });
-  $('liveries').append(b);
+  let group = $('livery').querySelector(`[label="${l.country}"]`);
+  if (!group) { group = document.createElement('optgroup'); group.label = l.country; $('livery').append(group); }
+  group.append(new Option(l.name, key));
 }
+$('livery').addEventListener('change', () => { choice.livery = $('livery').value; dress(); refreshMenu(); });
 for (const [id, act] of [['navAp', toggleAutopilot], ['navWarp', changeWarp], ['navSkip', skipAhead]]) {
   // Keep keyboard focus on the game, or Space would press the button again.
   $(id).addEventListener('pointerdown', (e) => e.preventDefault());
@@ -576,24 +616,35 @@ dress();
 applyConditions();
 refreshMenu();
 
-let drag = null;
-$('view').addEventListener('pointerdown', (e) => { drag = e.pointerId; $('view').setPointerCapture(drag); });
+// One finger or the mouse looks around, two fingers zoom.
+const fingers = new Map();
+let moved = 0;
+$('view').addEventListener('pointerdown', (e) => { $('view').setPointerCapture(e.pointerId); if (!fingers.size) moved = 0; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
 $('view').addEventListener('pointermove', (e) => {
-  if (drag !== e.pointerId) return;
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  const gap = () => { const [p, q] = fingers.values(); return Math.hypot(p.x - q.x, p.y - q.y); };
+  const dx = e.clientX - f.x, dy = e.clientY - f.y, wide = fingers.size === 2 ? gap() : 0;
+  f.x = e.clientX; f.y = e.clientY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  // A tap or a slipping finger must not change the view.
+  if (e.pointerType === 'touch' && moved < 14) return;
   if (inside()) {
     const k = camera.fov / innerHeight * DEG;
-    look.yaw = Math.max(-1.9, Math.min(1.9, look.yaw + e.movementX * k));
-    look.pitch = Math.max(-0.9, Math.min(0.9, look.pitch + e.movementY * k));
+    look.yaw = Math.max(-1.9, Math.min(1.9, look.yaw + dx * k));
+    look.pitch = Math.max(-0.9, Math.min(0.9, look.pitch + dy * k));
     return;
   }
   cam = ORBIT;
-  orbit.yaw -= e.movementX * 0.006;
-  orbit.pitch = Math.max(-0.2, Math.min(1.4, orbit.pitch + e.movementY * 0.005));
+  if (wide) { zoom(wide / Math.max(20, gap())); return; }
+  orbit.yaw -= dx * 0.006;
+  orbit.pitch = Math.max(-0.2, Math.min(1.4, orbit.pitch + dy * 0.005));
 });
-for (const t of ['pointerup', 'pointercancel']) $('view').addEventListener(t, () => { drag = null; });
+const zoom = (k) => { orbit.dist = Math.max(25, Math.min(250, orbit.dist * k)); };
+for (const t of ['pointerup', 'pointercancel']) $('view').addEventListener(t, (e) => fingers.delete(e.pointerId));
 $('view').addEventListener('wheel', (e) => {
   e.preventDefault();
-  orbit.dist = Math.max(25, Math.min(250, orbit.dist * Math.exp(e.deltaY * 0.001)));
+  zoom(Math.exp(e.deltaY * 0.001));
 }, { passive: false });
 
 // Tells the player how a phase went.
@@ -680,7 +731,7 @@ function announce() {
     once('bumps', a.hasFlown && feet > 3200 && bob.level > 0.5, () => crew.cabin('bumps'));
   }
   once('parked', taxi?.phase === 'parked', () => { crew.hush(); crew.cabin('parked'); });
-  once('skip', canSkip() && a.agl > 500, () => say('Press N to skip to the landing, or T to speed up time', 6));
+  once('skip', canSkip() && a.agl > 500, () => say(by('Press N to skip to the landing, or T to speed up time', 'You can skip to the landing with the button at the top'), 6));
   const at = nav?.at;
   if (at && !a.onGround) {
     once('descent', at.s > Math.max(CLIMB, route.descent) || (at.toGo < ARRIVAL + 2000 && at.s > CLIMB), () => { crew.hush(); crew.cabin('descent'); });
@@ -731,9 +782,12 @@ function traffic(dt) {
 
 // Runs pushback and taxi. Returns true while the aircraft is on its stand or the tug.
 function ground(dt) {
-  const on = (k) => (keys.has(k) ? 1 : 0), side = on('KeyD') + on('ArrowRight') - on('KeyA') - on('ArrowLeft');
-  if (taxi.auto && side) { taxi.auto = false; say('You steer: A and D, thrust with W and S', 3); }
-  taxi.update(craft, dt, on('KeyW') - on('KeyS'), Math.max(-1, Math.min(1, side)), keys.has('Space'));
+  const on = (k) => (keys.has(k) ? 1 : 0), side = on('KeyD') + on('ArrowRight') - on('KeyA') - on('ArrowLeft') + touch.roll;
+  if (taxi.auto && side) { taxi.auto = false; say(by('You steer: A and D, thrust with W and S', 'You steer with the stick, thrust with the lever'), 3); }
+  if (taxi.auto && touch.lever !== null && taxi.phase === 'taxi') { taxi.auto = false; say(by('You steer: A and D, thrust with W and S', 'You steer with the stick, thrust with the lever'), 3); }
+  // The whole travel of the on-screen lever covers the small range allowed on the ground. At its stop it asks for less, like S.
+  const lever = touch.lever === null ? 0 : touch.lever === 0 ? -1 : towards(craft.throttle, touch.lever * TAXI_THRUST);
+  taxi.update(craft, dt, on('KeyW') - on('KeyS') + lever, Math.max(-1, Math.min(1, side)), keys.has('Space') || touch.brake);
   if (taxi.arrival) {
     if (taxi.phase !== 'taxi' && trip.journey.phase === 'in') report(trip.journey.end());
     if (taxi.phase === 'done') finish();
@@ -746,7 +800,8 @@ function ground(dt) {
     craft.input.yaw = 0;
     craft.throttle = 0.05;
     keys.delete('KeyW');
-    if (r) report(r, '. Lined up: hold W for full throttle'); else say('Lined up. Hold W for full throttle', 4);
+    touch.drop();
+    if (r) report(r, by('. Lined up: hold W for full throttle', '. Lined up: lever up for take-off')); else say(by('Lined up. Hold W for full throttle', 'Lined up. Push the lever to the top'), 4);
     return false;
   }
   return taxi.phase !== 'taxi';
@@ -757,12 +812,15 @@ function readInput(dt) {
   const i = craft.input;
   // Gentler controls when time runs fast, so the aircraft feels the same in the hand.
   const soft = 1 / Math.sqrt(rate);
-  i.pitch = axis('ArrowUp', 'ArrowDown') * soft;
-  i.roll = axis('ArrowLeft', 'ArrowRight') * soft;
-  i.yaw = axis('KeyA', 'KeyD') * (craft.onGround ? 1 : soft);
-  i.brake = keys.has('Space');
-  i.reverse = keys.has('KeyS');
-  craft.throttle = Math.max(0, Math.min(1, craft.throttle + axis('KeyS', 'KeyW') * dt * 0.45));
+  i.pitch = (axis('ArrowUp', 'ArrowDown') || touch.pitch) * soft;
+  i.roll = (axis('ArrowLeft', 'ArrowRight') || touch.roll) * soft;
+  // The on-screen stick also steers on the runway, so there is no separate rudder to hold.
+  i.yaw = axis('KeyA', 'KeyD') * (craft.onGround ? 1 : soft) || (craft.onGround ? touch.roll : 0);
+  i.brake = keys.has('Space') || touch.brake;
+  // Touch screens have one brake button: after landing it works the reversers too.
+  i.reverse = keys.has('KeyS') || (touch.brake && craft.hasFlown);
+  const lever = touch.lever === null ? 0 : towards(craft.throttle, touch.lever) * 1.2;
+  craft.throttle = Math.max(0, Math.min(1, craft.throttle + (axis('KeyS', 'KeyW') * 0.45 + lever) * dt));
 }
 
 const tilt = new THREE.Euler(0, 0, 0, 'YXZ'), turn = new THREE.Quaternion();
@@ -821,6 +879,8 @@ function placeCamera(dt) {
     camera.position.y += (Math.random() - 0.5) * shake * (inside() ? 0.05 : 1);
     shake *= Math.exp(-dt * 5);
   }
+  // An upright phone is narrow: open the view so the wings still fit.
+  if (camera.aspect < 1 && cam !== TOWER) fov = Math.max(fov, Math.min(86, 2 * Math.atan(0.48 / camera.aspect) / DEG));
   // Shift the picture up so the instrument deck does not hide the aircraft.
   const front = state === 'menu' || state === 'loading';
   const lift = front || inside() ? 0 : 0.12;
@@ -836,16 +896,16 @@ function placeCamera(dt) {
 const far = (m) => (Math.abs(m) < 1852 ? `${Math.round(Math.abs(m) / 50) * 50} m` : `${(Math.abs(m) / 1852).toFixed(1)} NM`);
 
 function taxiHint() {
-  if (taxi.phase === 'gate') return taxi.engines === 'off' ? 'Doors closed. Press E to start the engines, or N to skip to the runway' : taxi.engines === 'starting' ? 'Engines starting' : 'Both engines running. Press W to push back';
+  if (taxi.phase === 'gate') return taxi.engines === 'off' ? by('Doors closed. Press E to start the engines, or N to skip to the runway', 'Doors closed. Tap Start engines, or skip to the runway') : taxi.engines === 'starting' ? 'Engines starting' : by('Both engines running. Press W to push back', 'Both engines running. Tap Push back');
   if (taxi.phase === 'push') return 'The tug is pushing you back';
   if (taxi.phase !== 'taxi') return taxi.phase === 'dock' ? 'Parking' : 'Engines shutting down';
   const t = taxi.nextTurn(), kt = craft.speed * KT, metres = (m) => `${Math.round(Math.max(0, m) / 10) * 10} m`;
   if (taxi.away > 22 && taxi.s > 30) return 'Return to the green line';
   if (!taxi.cleared && taxi.toHold < 140) return home()?.ramp.traffic.clear(runwayEnd.rw) ? 'Slow down for the red bar' : 'Stop at the red bar. Another aircraft is using the runway';
   if (!taxi.arrival && taxi.cleared && taxi.toHold < 60) return 'Cleared for take-off. Follow the line onto the runway';
-  if (taxi.auto) return 'Automatic taxi. Press Z to steer yourself';
-  if (kt < 1 && craft.throttle < 0.1) return 'Hold W to roll, steer with A and D, brake with Space, or press Z for automatic taxi';
-  if (taxi.arrival && taxi.path.length - taxi.s < 90) return kt > 9 ? 'Slow down for your stand: S and Space' : 'Roll gently onto your stand';
+  if (taxi.auto) return by('Automatic taxi. Press Z to steer yourself', 'Automatic taxi. Move the stick to steer yourself');
+  if (kt < 1 && craft.throttle < 0.1) return by('Hold W to roll, steer with A and D, brake with Space, or press Z for automatic taxi', 'Lever up to roll, stick to steer, or tap Auto taxi');
+  if (taxi.arrival && taxi.path.length - taxi.s < 90) return kt > 9 ? by('Slow down for your stand: S and Space', 'Slow down for your stand: lever down, then Brake') : 'Roll gently onto your stand';
   if (t && t.distance < 160) return `${t.right ? 'Right' : 'Left'} turn ${t.distance < 30 ? 'now' : `in ${metres(t.distance)}`}. Keep below 14 kt`;
   return `Follow the green line. ${taxi.arrival ? `Parking in ${metres(taxi.path.length - taxi.s)}` : `Runway in ${metres(taxi.toHold)}`}`;
 }
@@ -854,30 +914,30 @@ function hint() {
   const a = craft, kt = a.ias * KT, g = a.approachGuide(), { vr, vref } = a.type;
   if (a.stallWarn) return ['STALL: nose down, add power', true];
   if (!a.onGround && a.vel.y < -4 && a.agl / -a.vel.y < 14 && !(g && Math.abs(g.lateral) < 4 && g.vertical > -1.2)) return ['PULL UP', true];
-  if (!a.onGround && !a.gearDown && a.agl < 200 && a.vel.y < -1) return ['GEAR NOT DOWN: press G', true];
+  if (!a.onGround && !a.gearDown && a.agl < 200 && a.vel.y < -1) return [by('GEAR NOT DOWN: press G', 'GEAR NOT DOWN: tap Gear'), true];
   if (kt > 340) return ['OVERSPEED: reduce throttle', true];
   if (nav?.at && !a.onGround && a.agl < 170 && nav.at.s > 14000 && nav.at.toGo > 14000) return ['TERRAIN: climb now', true];
   if (time < notice.until) return [notice.text, false];
   if (taxi) return [taxiHint(), false];
-  if (a.onGround && a.hasFlown) return [a.speed > 15.5 ? 'Hold Space to brake, hold S for reverse thrust' : trip.landing && !trip.asked ? 'Stop with Space. Waiting for a parking stand' : 'Stop with Space', false];
+  if (a.onGround && a.hasFlown) return [a.speed > 15.5 ? by('Hold Space to brake, hold S for reverse thrust', a.throttle > 0 ? 'Lever to the bottom, then hold Brake' : 'Hold Brake') : trip.landing && !trip.asked ? by('Stop with Space. Waiting for a parking stand', 'Hold Brake. Waiting for a parking stand') : by('Stop with Space', 'Hold Brake to stop'), false];
   if (a.onGround) {
-    if (a.throttle < 0.8 && kt < 60) return ['Hold W for full throttle', false];
-    return kt < vr - 4 ? [`Keep centred with A and D. Lift off at ${vr} kt`, false] : ['Hold ↓ to lift the nose', false];
+    if (a.throttle < 0.8 && kt < 60) return [by('Hold W for full throttle', 'Push the lever to the top'), false];
+    return kt < vr - 4 ? [`${by('Keep centred with A and D', 'Keep centred with the stick')}. Lift off at ${vr} kt`, false] : [by('Hold ↓ to lift the nose', 'Pull the stick down to lift the nose'), false];
   }
   if (pilot.on) return [rate > 5 ? `Time is running ${Math.round(rate)} times faster` : '', false];
   const at = nav?.at, landing = at ? at.toGo < 15000 : true;
   if (at && !landing) {
-    if (a.gearDown && at.s < route.total / 2) return ['Press G to raise the gear', false];
-    if (a.flaps > 0 && kt > vref + 45 && at.s < route.total / 2) return ['Press V to raise the flaps', false];
+    if (a.gearDown && at.s < route.total / 2) return [by('Press G to raise the gear', 'Tap Gear to raise the gear'), false];
+    if (a.flaps > 0 && kt > vref + 45 && at.s < route.total / 2) return [by('Press V to raise the flaps', 'Tap Flaps − to raise the flaps'), false];
     if (Math.abs(at.cross) > 260) return [`The path is ${far(at.cross)} to your ${at.cross > 0 ? 'left' : 'right'}`, false];
     const off = at.h + 3.4 - a.pos.y;
     if (Math.abs(off) > 90) return [`${off > 0 ? 'Climb' : 'Descend'} ${Math.round(Math.abs(off) * FT / 50) * 50} ft to the path`, false];
-    return [at.s < 14000 ? 'Fly through the gates, or press Z for autopilot' : '', false];
+    return [at.s < 14000 ? by('Fly through the gates, or press Z for autopilot', 'Fly through the gates, or tap Autopilot') : '', false];
   }
   if (g && Math.abs(g.lateral) < 8 && a.vel.y < 1.5 && landing) {
-    if (!a.gearDown) return ['Press G to lower the gear', false];
-    if (a.agl < 15) return ['Throttle to idle, ease the nose up with ↓', false];
-    if (a.flaps < 3 && kt < 200) return ['Press F for full flaps', false];
+    if (!a.gearDown) return [by('Press G to lower the gear', 'Tap Gear to lower the gear'), false];
+    if (a.agl < 15) return [by('Throttle to idle, ease the nose up with ↓', 'Lever to the bottom, ease the stick down'), false];
+    if (a.flaps < 3 && kt < 200) return [by('Press F for full flaps', 'Tap Flaps + for full flaps'), false];
     if (Math.abs(g.lateral) > 1) return [g.lateral > 0 ? 'Runway is to the left' : 'Runway is to the right', false];
     if (g.vertical > 0.5) return ['Too high: lower the nose, reduce power', false];
     if (g.vertical < -0.5) return ['Too low: raise the nose, add power', false];
@@ -885,8 +945,8 @@ function hint() {
     if (kt < vref - 10) return [`Too slow: add throttle, aim for ${vref} kt`, false];
     return [`On glide path. Hold ${vref} kt`, false];
   }
-  if (a.gearDown && a.agl > 25 && a.vel.y > 1) return ['Press G to raise the gear', false];
-  if (a.flaps > 0 && kt > 180 && a.vel.y > 1) return ['Press V to raise the flaps', false];
+  if (a.gearDown && a.agl > 25 && a.vel.y > 1) return [by('Press G to raise the gear', 'Tap Gear to raise the gear'), false];
+  if (a.flaps > 0 && kt > 180 && a.vel.y > 1) return [by('Press V to raise the flaps', 'Tap Flaps − to raise the flaps'), false];
   return ['', false];
 }
 
@@ -908,6 +968,16 @@ function panel() {
   $('sCam').textContent = CAMS[cam];
   $('sSound').textContent = sound.on ? 'ON' : 'OFF';
   $('hud').classList.toggle('inside', inside());
+  if (touch.on) {
+    const most = taxi ? TAXI_THRUST : 1, at = touch.lever ?? Math.min(1, a.throttle / most);
+    $('leverFill').style.transform = `scaleY(${Math.min(1, a.throttle / most)})`;
+    $('leverKnob').style.bottom = `${8 + at * 84}%`;
+    $('leverText').textContent = a.reversing ? 'REV' : `${Math.round(a.throttle * 100)}%`;
+    const tell = (id, text, on) => { $(id).textContent = text; $(id).parentElement.classList.toggle('lit', on); };
+    tell('tFlaps', flapName(a.flaps), a.flaps > 0);
+    tell('tGear', moving ? 'MOVING' : a.gearDown ? 'DOWN' : 'UP', a.gearDown);
+    tell('tSpoil', a.spoiler ? 'OUT' : 'IN', a.spoiler);
+  }
   navPanel();
   const [text, alert] = hint();
   $('hint').textContent = text;
@@ -929,25 +999,27 @@ function navPanel() {
     $('navNext').textContent = next;
     $('navAim').textContent = `${(Math.round(at.h * FT / 100) * 100).toLocaleString('en')} ft, ${Math.round(nav.guide.speed)} kt`;
   }
+  const key = (k) => by(` (${k})`, '');
   const { journey: j } = trip, last = j.rows().filter((r) => !r.skipped).at(-1);
   $('navScore').textContent = j.phase ? `${PHASES[j.phase].name}: ${j.now}/100` : last ? `${last.name}: ${last.score}/100` : '';
   $('navScore').hidden = !$('navScore').textContent;
-  $('navAp').textContent = pilot.on ? 'Autopilot on (Z)' : 'Autopilot (Z)';
+  $('navAp').textContent = pilot.on ? `Autopilot on${key('Z')}` : `Autopilot${key('Z')}`;
   $('navAp').setAttribute('aria-pressed', pilot.on);
-  $('navWarp').textContent = `Time ${rate < 5 ? Math.round(rate * 10) / 10 : Math.round(rate)}× (T)`;
+  $('navWarp').textContent = `Time ${rate < 5 ? Math.round(rate * 10) / 10 : Math.round(rate)}×${key('T')}`;
   $('navWarp').setAttribute('aria-pressed', warp > 1);
+  $('navWarp').hidden = touch.on && !pilot.on;
   if (taxi) {
     const left = Math.max(0, taxi.arrival ? taxi.path.length - taxi.s : taxi.toHold), gate = taxi.phase === 'gate', where = taxi.arrival ? 'parking' : `runway ${runwayEnd.ident}`;
     $('navTitle').textContent = `${route ? `${city(route.from)} to ${city(route.to)}` : 'Free flight'}, ${gate ? 'at the gate' : taxi.phase === 'push' ? 'pushback' : taxi.phase !== 'taxi' ? 'parked' : `taxi ${Math.round(craft.speed * KT)} kt, ${Math.round(left / 10) * 10} m to ${where}`}`;
     $('nav').classList.remove('trip');
-    $('navAp').textContent = gate ? (taxi.engines === 'off' ? 'Start engines (E)' : taxi.engines === 'on' ? 'Push back (W)' : 'Engines starting') : taxi.auto ? 'Auto taxi on (Z)' : 'Auto taxi (Z)';
+    $('navAp').textContent = gate ? (taxi.engines === 'off' ? `Start engines${key('E')}` : taxi.engines === 'on' ? `Push back${key('W')}` : 'Engines starting') : taxi.auto ? `Auto taxi on${key('Z')}` : `Auto taxi${key('Z')}`;
     $('navAp').setAttribute('aria-pressed', !gate && taxi.auto);
     $('navSkip').hidden = taxi.arrival && taxi.phase !== 'taxi';
-    $('navSkip').textContent = taxi.arrival ? 'Skip to parking (N)' : 'Skip to runway (N)';
+    $('navSkip').textContent = taxi.arrival ? `Skip to parking${key('N')}` : `Skip to runway${key('N')}`;
     return;
   }
   $('navSkip').hidden = !canSkip();
-  $('navSkip').textContent = canSkip() && skipTarget() > route.total - ARRIVAL - 1 ? 'Skip to landing (N)' : 'Skip to descent (N)';
+  $('navSkip').textContent = canSkip() && skipTarget() > route.total - ARRIVAL - 1 ? `Skip to landing${key('N')}` : `Skip to descent${key('N')}`;
 }
 
 // Lowers the resolution when frames are slow, and puts it back if that did not help,
@@ -1041,15 +1113,30 @@ function tick(dt) {
     const barks = ptu.update(dt, taxi.phase, craft.speed);
     if (barks) sound.ptu(barks);
   }
+  // Phone speakers are small: the engines step back while someone speaks.
+  sound.duck = phone && (crew.busy || crew.talk?.speaking) ? 0.4 : 1;
   sound.update(craft, state !== 'fly', world.wet, view);
   playMusic();
-  if (state !== 'menu' && state !== 'loading') { hud.draw(craft, nav); panel(); }
+  if (state !== 'menu' && state !== 'loading') { 
+    // Phones show the slim instruments; the full ones are then needed only on the flight deck's own screens.
+    if (!touch.on || (inside() && cam === COCKPIT)) hud.draw(craft, nav);
+    if (touch.on) slimHud.draw(craft, nav);
+    panel();
+  }
   renderer.render(scene, camera);
 }
 
 world.update(craft.pos, camera, 30);
+setTouch(phone);
+if (document.fullscreenEnabled) {
+  $('full').hidden = false;
+  $('full').addEventListener('click', async () => {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* Tablets and computers may refuse to turn the screen. */ }
+  });
+}
 show('menu');
 requestAnimationFrame(frame);
 // Used by automated play tests.
 // For tests and debugging; left out of the web version.
-if (DEV) window.__sim = { bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };
+if (DEV) window.__sim = { touch, get quality() { return quality; }, bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };

@@ -1,3 +1,5 @@
+import { phone } from './touch.js';
+
 // Cabin crew, flight deck and tower voices, with captions. Uses the voices built into the browser.
 // Each entry gives the sentences to say. `f` holds line, city and here.
 const CABIN = {
@@ -22,6 +24,17 @@ export class Crew {
     this.talk = typeof speechSynthesis === 'undefined' ? null : speechSynthesis;
     this.facts = { line: '', city: '', here: '' };
     if (this.talk) { this.talk.getVoices(); this.talk.addEventListener?.('voiceschanged', () => { this.found = null; }); }
+  }
+
+  // iPhones stay silent until speech has first been started by a tap, and drop it again after a visit to
+  // another app. Called on taps: says a silent full stop until one has really been spoken.
+  unlock() {
+    if (!phone || !this.talk || this.open || this.now) return;
+    this.talk.resume();
+    const u = this.key = new SpeechSynthesisUtterance('.');
+    u.volume = 0; u.rate = 2;
+    u.onstart = u.onend = () => { this.open = true; };
+    this.talk.speak(u);
   }
 
   set(facts) {
@@ -70,7 +83,9 @@ export class Crew {
   call(text) {
     if (!this.sound.on || !this.talk) return;
     this.hush();
-    this.#speak({ voice: 'deck', text, rate: 1.25, pitch: 0.9 }, () => {});
+    const say = () => this.#speak({ voice: 'deck', text, rate: 1.25, pitch: 0.9 }, () => {});
+    // Phones lose words spoken in the same moment as a cancel.
+    if (phone) setTimeout(say, 60); else say();
   }
 
   #next() {
@@ -95,16 +110,18 @@ export class Crew {
   #speak(item, done) {
     if (!this.talk) return false;
     const voice = this.#voices()[item.voice];
-    if (!voice) return false;
+    // Phones may list their voices late or not at all, but still speak with their standard one.
+    if (!voice && !phone) return false;
     // Kept on the object: some browsers drop speech that nothing refers to.
     const u = this.line = new SpeechSynthesisUtterance(item.spoken ?? item.text);
-    u.voice = voice; u.lang = voice.lang; u.rate = item.rate; u.pitch = item.pitch ?? 1; u.volume = item.voice === 'deck' ? 1 : 0.85;
+    if (voice) u.voice = voice; u.lang = voice?.lang ?? 'en-IN'; u.rate = item.rate; u.pitch = item.pitch ?? 1; u.volume = phone || item.voice === 'deck' ? 1 : 0.85;
     // A voice that fails must not make the caption vanish, so captions keep their reading time.
     const began = performance.now(), least = item.voice === 'deck' ? 0 : 1100 + item.text.length * 60, finish = () => setTimeout(done, Math.max(0, least - (performance.now() - began)));
     let started = false;
     u.onstart = () => { started = true; };
     u.onend = () => (started ? done() : finish());
     u.onerror = finish;
+    if (phone) this.talk.resume();
     this.talk.speak(u);
     return true;
   }

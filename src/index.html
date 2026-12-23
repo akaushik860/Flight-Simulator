@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Clearfield Flight</title>
 <meta name="description" content="A flight simulator in the browser: taxi, take off, fly and land at real airports.">
 <!--WEB-->
@@ -59,21 +59,64 @@ button[aria-pressed=true] { background: #3a5564; } .seg button[aria-pressed=true
 #searchLabel { margin-top: 14px; }
 .kit { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; } .kit label { margin: 0; } .kit span { color: var(--dim); font-size: 13px; } .kit select { padding: 7px 10px; }
 .trio label { flex: 1; font-size: 13px; } .trio select { display: block; width: 100%; margin-top: 4px; }
-#liveries { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; } #liveries button { display: flex; align-items: center; gap: 7px; padding: 6px 11px 6px 7px; font-size: 13px; } #liveries i { width: 18px; height: 18px; border-radius: 3px; }
+#liveryChip { width: 34px; height: 24px; border-radius: 4px; border: 1px solid #546772; } .kit > label[for] { width: 58px; }
 #nav { position: absolute; left: 14px; top: 14px; width: 292px; padding: 11px 14px; background: var(--panel); border-radius: 6px; font-size: 14px; }
 #nav dl { display: none; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; } #nav.trip dl { display: grid; } #nav dt { color: var(--dim); } #nav dd { margin: 0; font-weight: 600; }
 #navScore { margin-top: 6px; color: var(--go); font-weight: 600; } #rStats small { display: block; font-size: 12.5px; }
-#stop { z-index: 9; } #menuMusic { margin-top: 12px; } #build { margin: 12px 0 0; font-size: 12.5px; color: var(--dim); }
+#stop { z-index: 9; } #extras { margin-top: 12px; } #build { margin: 12px 0 0; font-size: 12.5px; color: var(--dim); }
 #nav .row { gap: 6px; margin-top: 9px; pointer-events: auto; } #nav button { padding: 5px 9px; font-size: 12.5px; }
 .error { background: #7d1c15; border-radius: 5px; padding: 10px 14px; margin-bottom: 16px; }
 details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width: fit-content; } .keys { margin-top: 12px; }
 #loadTrack { height: 6px; background: #24323b; margin-bottom: 22px; } #loadBar { height: 100%; background: var(--go); transform-origin: left; transform: scaleX(0); transition: transform .2s; }
 #credit { position: fixed; right: 0; top: 0; max-width: 236px; padding: 4px 8px; font-size: 9.5px; line-height: 1.35; background: #0c1318b0; color: #dce5ea; } #credit a { color: inherit; }
 @media (max-width: 900px) { #hint { left: 10px; right: 10px; top: 110px; } #hud:has(#nav.trip) #hint { top: 190px; } }
-#menu > .row { position: sticky; bottom: -24px; margin: 0 -28px; padding: 10px 28px; background: #0c1318; } #menu details { margin-top: 10px; }
+#menu > .row:not(#extras) { position: sticky; bottom: -24px; margin: 0 -28px; padding: 10px 28px; background: #0c1318; } #menu details { margin-top: 10px; }
 @media (max-width: 880px) { #deck { transform: translateX(-50%) scale(.72); } #map { display: none; } }
 @media (max-width: 520px) { #deck { transform: translateX(-50%) scale(.54); } }
 @media (max-height: 620px) and (min-width: 881px) { #deck { transform: translateX(-50%) scale(.8); } }
+#feedback { width: min(430px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 24px 26px; border: 0; border-radius: 8px; background: #0c1318; color: var(--text); } #feedback::backdrop { background: #0009; }
+#feedback h2 { font-size: 24px; } #feedback p { margin: 8px 0 16px; font-size: 13px; color: var(--dim); } #feedback .error { margin-bottom: 14px; }
+#feedback textarea { display: block; width: 100%; resize: vertical; font: inherit; font-size: 16px; color: var(--text); background: #1b262d; border: 1px solid #546772; border-radius: 5px; padding: 10px 12px; } #feedback textarea::placeholder { color: var(--dim); } #feedback textarea:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+.stars { display: flex; align-items: center; margin: 6px 0 14px -6px; } .stars label { position: relative; width: 46px; margin: 0; text-align: center; font-size: 36px; line-height: 46px; color: #546772; cursor: pointer; border-radius: 6px; } .stars label.lit { color: var(--go); } .stars label:has(:focus-visible) { outline: 3px solid #fff; } .stars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } #fbWord { margin-left: 8px; font-weight: 600; }
+#touch, .bytouch, #deck .slim { display: none; }
+/* Touch screens. --l, --r and --b keep clear of rounded corners and the camera notch. */
+.touch { --l: max(10px, env(safe-area-inset-left)); --r: max(10px, env(safe-area-inset-right)); --b: max(10px, env(safe-area-inset-bottom)); --t: max(8px, env(safe-area-inset-top)); touch-action: manipulation; }
+.touch #touch { display: block; } .touch .bytouch { display: grid; } .touch .bykey { display: none; }
+.touch #hud, .touch #hud * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.touch input, .touch select { font-size: 16px; }
+.touch .sheet { max-height: calc(100dvh - 16px); left: max(8px, env(safe-area-inset-left)); width: min(430px, calc(100vw - 16px)); padding: 20px; }
+.touch #menu { padding: 20px; } .touch #menu > .row:not(#extras) { bottom: -20px; margin: 0 -20px; padding: 10px 20px; } .touch #menu h1 { font-size: 26px; margin-bottom: 10px; } .touch .picks button { min-height: 40px; }
+/* In flight everything is see-through, with a dark edge around the letters so they stay readable. */
+.touch #hud { --glass: #0c131859; --edge: #ffffff4d; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+#touch button, #lever, #stick { pointer-events: auto; touch-action: none; }
+.touch #hud button { min-height: 40px; padding: 2px 8px; font-size: 12.5px; line-height: 1.15; color: #fff; background: var(--glass); border: 1px solid var(--edge); text-shadow: inherit; }
+#tKeys button { padding: 2px; white-space: nowrap; } #touch button small { display: block; font: 600 11px Menlo, Consolas, monospace; } #touch button.lit small { color: var(--ok); }
+.touch #hud button:active, .touch #hud button.held, .touch #hud button[aria-pressed=true] { background: #3a7a9a99; }
+#tTop { position: absolute; top: var(--t); right: var(--r); display: flex; gap: 6px; } #tTop button { min-width: 54px; }
+#lever { position: absolute; left: var(--l); bottom: var(--b); width: 48px; height: 146px; background: var(--glass); border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
+#leverFill { position: absolute; left: 0; right: 0; bottom: 8%; height: 84%; background: #5dff8f4d; transform-origin: bottom; transform: scaleY(0); }
+#leverKnob { position: absolute; left: 4px; right: 4px; height: 24px; margin-bottom: -12px; border-radius: 5px; background: #eef3f5b3; }
+#leverText { position: absolute; top: 4px; left: 0; right: 0; text-align: center; font: 600 12px Menlo, Consolas, monospace; }
+#tKeys { position: absolute; left: calc(var(--l) + 54px); bottom: var(--b); width: 126px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } #tBrake { grid-column: span 2; min-height: 54px !important; font-size: 15px !important; }
+#stick { position: absolute; right: var(--r); bottom: var(--b); width: 126px; height: 126px; border-radius: 50%; background: #0c131833; border: 1px solid var(--edge); } #stick i { position: absolute; inset: 32%; border-radius: 50%; background: #eef3f580; pointer-events: none; }
+.touch #sys, .touch #deck canvas:not(.slim) { display: none; } .touch #hud.inside #deck { display: flex; }
+.touch #deck { left: calc(50% + 28px); bottom: var(--b); transform: translateX(-50%); background: var(--glass); border-color: #ffffff33; } .touch #deck .slim { display: block; height: 80px; } #pfdSlim { width: 263px; } #mapSlim { width: 97px; border-left: 1px solid #ffffff33; }
+.touch #nav { left: var(--l); top: var(--t); width: 226px; padding: 5px 9px; font-size: 12px; line-height: 1.3; background: var(--glass); } .touch #nav dl { margin-top: 2px; gap: 0 10px; } .touch #nav dt { color: #dce5ea; } .touch #navScore { margin-top: 1px; } .touch #nav .row { margin-top: 5px; }
+.touch #hint, .touch #hud:has(#nav.trip) #hint { left: calc(var(--l) + 236px); right: calc(var(--r) + 124px); top: var(--t); padding: 5px 11px; font-size: 13.5px; line-height: 1.25; background: var(--glass); } .touch #hint.alert { background: #b3231acc !important; }
+.touch #caption, .touch #hud.inside #caption { left: calc(50% + 28px); bottom: calc(var(--b) + 87px); max-width: 340px; padding: 3px 10px; font-size: 12.5px; line-height: 1.25; background: var(--glass); } .touch #caption b { font-size: 11px; }
+.touch #credit { position: static; max-width: none; margin-top: 14px; padding: 0; background: none; font-size: 11px; color: var(--dim); }
+#mapBy { position: absolute; right: var(--r); bottom: calc(var(--b) + 129px); font-size: 9px; color: #fff; }
+/* Held sideways there is no height to spare: the flight buttons move to the free right side. */
+.touch:not(.tall) #nav .row { position: fixed; right: var(--r); top: calc(var(--t) + 46px); width: 178px; margin: 0; justify-content: flex-end; }
+.touch #hud:has(~ :is(#result, #pause):not([hidden])) :is(#touch, #deck, #nav, #hint) { display: none; }
+@media (max-width: 739px) { .touch:not(.tall) #mapSlim { display: none !important; } }
+@media (min-width: 740px) and (min-height: 600px) { .touch #deck .slim { height: 110px; } .touch #pfdSlim { width: 361px; } .touch #mapSlim { width: 134px; } .touch #caption, .touch #hud.inside #caption { bottom: calc(var(--b) + 117px); } }
+.touch.tall #deck { left: 50%; bottom: calc(var(--b) + 153px); }
+.touch.tall .stop select { width: 118px; padding: 8px; } .touch.tall .slot strong { font-size: 14.5px; } .touch.tall #tTop { flex-direction: column; }
+.touch.tall #nav { width: calc(100vw - var(--l) - var(--r) - 62px); max-width: 340px; } .touch.tall #nav button { padding: 2px 7px; font-size: 12px; min-height: 36px; }
+.touch.tall #caption, .touch.tall #hud.inside #caption { left: 50%; bottom: calc(var(--b) + 239px); width: max-content; max-width: min(420px, calc(100vw - 20px)); }
+.touch.tall #hint, .touch.tall #hud:has(#nav.trip) #hint { left: 10px; right: 10px; top: calc(var(--t) + 92px); } .touch.tall #hud:has(#nav.trip) #hint { top: calc(var(--t) + 132px); }
+@media (min-width: 740px) { .touch.tall #caption, .touch.tall #hud.inside #caption { bottom: calc(var(--b) + 270px); } }
 </style>
 </head>
 <body>
@@ -82,7 +125,7 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
   <div id="nav"><b id="navTitle"></b>
     <dl><dt>To go</dt><dd id="navGo"></dd><dt>Next</dt><dd id="navNext"></dd><dt>Path</dt><dd id="navAim"></dd></dl>
     <div id="navScore" hidden></div>
-    <div class="row"><button id="navAp"></button><button id="navWarp"></button><button id="navSkip">Skip to descent (N)</button></div></div>
+    <div class="row"><button id="navAp"></button><button id="navWarp"></button><button id="navSkip">Skip to descent</button></div></div>
   <div id="hint" role="status"></div>
   <div id="caption" aria-live="polite" hidden><b></b><span></span></div>
   <div id="deck">
@@ -93,7 +136,18 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
         <dt>Brake Space</dt><dd id="sBrake"></dd><dt>View C</dt><dd id="sCam"></dd><dt>Sound M</dt><dd id="sSound"></dd><dt>Pause</dt><dd>P</dd>
       </dl>
     </div>
-    <canvas id="pfd"></canvas><canvas id="map"></canvas>
+    <canvas id="pfd"></canvas><canvas id="map"></canvas><canvas id="pfdSlim" class="slim"></canvas><canvas id="mapSlim" class="slim"></canvas>
+  </div>
+  <div id="touch">
+    <div id="tTop"><button data-key="KeyC">View</button><button data-key="KeyP">Pause</button></div>
+    <div id="lever" aria-label="Thrust lever"><div id="leverFill"></div><div id="leverKnob"></div><span id="leverText"></span></div>
+    <div id="tKeys">
+      <button data-key="KeyV">Flaps −</button><button data-key="KeyF">Flaps +<small id="tFlaps"></small></button>
+      <button data-key="KeyG">Gear<small id="tGear"></small></button><button data-key="KeyX">Spoiler<small id="tSpoil"></small></button>
+      <button id="tBrake">Brake</button>
+    </div>
+    <span id="mapBy">© OpenStreetMap, EOX</span>
+    <div id="stick" aria-label="Control stick"><i></i></div>
   </div>
 </div>
 <section id="menu" class="sheet">
@@ -107,41 +161,53 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
   <div class="picks">
     <button data-airport="VABB">Mumbai</button><button data-airport="VIDP">Delhi</button><button data-airport="VOBL">Bengaluru</button><button data-airport="VAPO">Pune</button><button data-airport="VOGO">Goa</button><button data-airport="LOWI">Innsbruck</button><button data-airport="KSFO">San Francisco</button><button data-airport="NZQN">Queenstown</button><button id="offline" data-airport="">Clearfield (offline)</button>
   </div>
+  <div class="kit"><label for="livery">Airline</label><select id="livery"></select><i id="liveryChip"></i></div>
   <div class="kit"><label for="type">Aircraft</label><select id="type"></select><span id="typeNote"></span></div>
   <div class="kit trio"><label>Time<select id="time"></select></label><label>Weather<select id="weather"></select></label><label>Pace<select id="pace"></select></label></div>
   <div class="kit trio"><label>Take-off starts at<select id="begin"></select></label></div>
-  <div id="liveries" role="group" aria-label="Airline"></div>
   <p id="summary" class="onlytrip"></p>
   <div id="menuError" class="error" role="alert" hidden></div>
   <div class="row notrip"><button class="main" data-start="takeoff">Take off</button><button data-start="approach">Practise landing</button></div>
   <div class="row onlytrip"><button class="main" data-start="route">Start flight</button></div>
-  <details><summary>Controls</summary><dl class="keys">
+  <details><summary>Controls</summary><dl class="keys bytouch">
+    <dt>Lever</dt><dd>Slide for thrust, up to 30% while taxiing</dd><dt>Stick</dt><dd>Down lifts the nose, up lowers it, sideways banks. Steers on the ground</dd>
+    <dt>Brake</dt><dd>Hold to brake. After landing it also reverses the engines</dd><dt>View</dt><dd>Chase, cockpit, window seat, orbit, tower. Drag to look around, pinch to zoom</dd>
+    <dt>Screen</dt><dd>Turn the phone sideways for a wider view</dd>
+  </dl><dl class="keys bykey">
     <dt>W / S</dt><dd>Throttle up / down, up to 30% while taxiing</dd><dt>↓ / ↑</dt><dd>Nose up / down</dd><dt>← / →</dt><dd>Bank left / right</dd>
     <dt>A / D</dt><dd>Rudder, steer on the ground</dd><dt>F / V</dt><dd>Flaps down / up</dd><dt>G</dt><dd>Landing gear</dd>
     <dt>X</dt><dd>Spoilers</dd><dt>Space</dt><dd>Brakes</dd><dt>C</dt><dd>Change view: chase, cockpit, window seat, orbit, tower. Drag to look around</dd><dt>Z</dt><dd>Autopilot, or automatic taxi on the ground</dd><dt>T</dt><dd>Speed up time, autopilot only</dd><dt>E</dt><dd>Start the engines at the gate</dd><dt>N</dt><dd>Skip the taxi, or skip ahead on a route</dd><dt>L / K</dt><dd>Time of day / weather</dd><dt>P / R</dt><dd>Pause / restart</dd>
   </dl></details>
-  <button data-music id="menuMusic">Music on</button>
+  <div class="row" id="extras"><button data-music>Music on</button><button id="full" hidden>Full screen</button><button data-feedback="menu">Feedback</button></div>
   <p id="build" hidden></p>
 </section>
-<section id="stop" class="sheet" role="alert" hidden><h2></h2><p></p><div class="row"><button class="main" id="stopGo">Continue anyway</button></div></section>
+<section id="stop" class="sheet" role="alert" hidden><h2>3D graphics are not available</h2><p>This game needs WebGL 2. Turn on hardware acceleration in your browser settings, or use a current version of Chrome, Edge, Firefox or Safari.</p></section>
 <section id="loading" class="sheet" hidden><h2 id="loadName"></h2><p>Loading terrain and imagery.</p><div id="loadTrack"><div id="loadBar"></div></div>
   <div class="row"><button data-menu>Cancel</button></div></section>
 <div id="credit" hidden>Imagery: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a> (modified Copernicus Sentinel data 2016), CC BY 4.0. Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>. Layouts: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a></div>
 <section id="pause" class="sheet" hidden><h2>Paused</h2><p>Your flight is held where you left it.</p>
-  <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-music>Music on</button></div></section>
+  <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-music>Music on</button><button id="allSound" class="bytouch">Sound on</button></div></section>
 <section id="result" class="sheet" hidden><h2 id="rTitle"></h2><p id="rText"></p><dl id="rStats"></dl>
-  <div class="row"><button class="main" data-again>Fly again</button><button data-menu>Main menu</button></div></section>
+  <div class="row"><button class="main" data-again>Fly again</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button></div></section>
+<dialog id="feedback" aria-labelledby="fbTitle">
+  <form novalidate>
+    <h2 id="fbTitle">How do you like the game?</h2>
+    <div class="stars" role="radiogroup" aria-label="Star rating">
+      <label><input type="radio" name="stars" value="1" aria-label="1 star">★</label><label><input type="radio" name="stars" value="2" aria-label="2 stars">★</label><label><input type="radio" name="stars" value="3" aria-label="3 stars">★</label><label><input type="radio" name="stars" value="4" aria-label="4 stars">★</label><label><input type="radio" name="stars" value="5" aria-label="5 stars">★</label><span id="fbWord"></span>
+    </div>
+    <label for="fbText">What should we add or fix? (optional)</label>
+    <textarea id="fbText" rows="4" maxlength="480" placeholder="A new aircraft, an airport, something that went wrong"></textarea>
+    <p>Sent without your name, so we cannot reply. Please leave out personal details.</p>
+    <div id="fbNote" class="error" role="alert" hidden></div>
+    <div class="row"><button class="main" type="submit">Send</button><button type="button" data-close>Cancel</button></div>
+  </form>
+  <div id="fbDone" role="status" hidden><h2>Thank you</h2><p>Your feedback helps decide what comes next.</p><button type="button" class="main" data-close>Close</button></div>
+</dialog>
 <script>
 // Checked before the game loads, so people on an unsuitable device see a reason and not a blank page.
 {
-  const box = document.getElementById('stop'), menu = document.getElementById('menu'), go = document.getElementById('stopGo');
-  const show = (title, text, skip) => {
-    box.querySelector('h2').textContent = title; box.querySelector('p').textContent = text;
-    go.hidden = !skip; box.hidden = false; menu.style.visibility = 'hidden';
-  };
-  go.addEventListener('click', () => { box.hidden = true; menu.style.visibility = ''; });
-  if (!document.createElement('canvas').getContext('webgl2')) show('3D graphics are not available', 'This game needs WebGL 2. Turn on hardware acceleration in your browser settings, or use a current version of Chrome, Edge, Firefox or Safari.', false);
-  else if (matchMedia('(hover: none) and (pointer: coarse)').matches) show('A keyboard is needed', 'The aircraft is flown with keyboard keys, and there are no touch controls yet. Please open this page on a computer.', true);
+  const box = document.getElementById('stop'), menu = document.getElementById('menu');
+  if (!document.createElement('canvas').getContext('webgl2')) { box.hidden = false; menu.style.visibility = 'hidden'; }
 }
 </script>
 <script>/*BUNDLE*/</script>

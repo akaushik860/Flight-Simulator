@@ -6,6 +6,7 @@ import { Rain, Lightning, cloudDeck, DECK_TILE } from './weather.js';
 import { Airfield } from './airfield.js';
 import { Ramp } from './ramp.js';
 import { buildRunway, disposeTree } from './runway-mesh.js';
+import { phone } from './touch.js';
 
 const CHUNK = 4000, SEGS = 40, RADIUS = 6;
 const col = (hex) => new THREE.Color(hex);
@@ -290,7 +291,7 @@ export class World {
     scene.add(this.fill);
     this.sun = new THREE.DirectionalLight();
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.setScalar(phone ? 1024 : 2048);
     Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 2500 });
     this.sun.shadow.normalBias = 0.15;
     scene.add(this.sun, this.sun.target);

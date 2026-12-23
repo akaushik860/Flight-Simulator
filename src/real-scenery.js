@@ -8,12 +8,13 @@ import { Airfield, inventLayout, resample } from './airfield.js';
 import { Ramp } from './ramp.js';
 import { Scatter } from './scatter.js';
 import { litWindows, night } from './conditions.js';
+import { phone } from './touch.js';
 import savedLayouts from './data/layouts.json';
 
 const ELEV_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 // The 2016 layer is the CC BY 4.0 edition; later years are non-commercial only.
 const IMAGE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g';
-const ROOT_ZOOM = 8, MAX_ZOOM = 14, VIEW = 95000, SPLIT = 1.8, PARALLEL = 14;
+const ROOT_ZOOM = 8, MAX_ZOOM = 14, VIEW = 95000, SPLIT = phone ? 1.5 : 1.8, PARALLEL = 14;
 
 async function get(url, type) {
   const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
@@ -280,7 +281,7 @@ class Layout {
       for (const i of paved) if (i.kind === 'taxiway') { trace(i.pts); g.lineWidth = i.width; g.stroke(); }
       return [cv, g, k];
     };
-    const [cv] = draw(4096, false);
+    const [cv] = draw(phone ? 2048 : 4096, false);
     const map = new THREE.CanvasTexture(cv);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;

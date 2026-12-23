@@ -4,9 +4,12 @@ const FONT = '"SF Mono", Menlo, Consolas, monospace';
 const W = 460, H = 230;
 
 export class Hud {
-  constructor(pfd, map) {
-    this.g = this.#fit(pfd, W, H);
-    this.m = this.#fit(map, 170, 230);
+  // `slim` makes the low, see-through version for phones.
+  constructor(pfd, map, slim = false) {
+    this.slim = slim;
+    this.h = slim ? 140 : H;
+    this.g = this.#fit(pfd, W, this.h);
+    this.m = this.#fit(map, 170, this.h);
   }
 
   #fit(cv, w, h) {
@@ -24,21 +27,23 @@ export class Hud {
   }
 
   #pfd(a, nav) {
-    const g = this.g;
-    g.clearRect(0, 0, W, H);
-    g.fillStyle = '#0c1318'; g.fillRect(0, 0, W, H);
-    const cx = 215, cy = 98, half = 88, ppd = 4.2;
+    const g = this.g, { slim } = this;
+    g.clearRect(0, 0, W, this.h);
+    if (!slim) { g.fillStyle = '#0c1318'; g.fillRect(0, 0, W, H); }
+    const cx = 215, cy = slim ? 57 : 98, half = slim ? 54 : 88, ppd = 4.2, arc = half - 8;
 
     g.save();
     g.beginPath(); g.rect(cx - 115, cy - half, 230, half * 2); g.clip();
     g.translate(cx, cy); g.rotate(-a.bank); g.translate(0, a.pitch / DEG * ppd);
+    g.globalAlpha = slim ? 0.5 : 1;
     g.fillStyle = '#2f7fc0'; g.fillRect(-400, -900, 800, 900);
     g.fillStyle = '#7d5a35'; g.fillRect(-400, 0, 800, 900);
+    g.globalAlpha = 1;
     g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 1.5;
     g.beginPath(); g.moveTo(-400, 0); g.lineTo(400, 0); g.stroke();
     g.font = `10px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let p = -90; p <= 90; p += 5) {
-      if (!p || Math.abs(p - a.pitch / DEG) > 19) continue;
+      if (!p || Math.abs(p - a.pitch / DEG) > (slim ? 9 : 19)) continue;
       const w = p % 10 ? 14 : 30;
       g.beginPath(); g.moveTo(-w, -p * ppd); g.lineTo(w, -p * ppd); g.stroke();
       if (p % 10 === 0) { g.fillText(Math.abs(p), -w - 12, -p * ppd); g.fillText(Math.abs(p), w + 12, -p * ppd); }
@@ -48,10 +53,10 @@ export class Hud {
     g.save(); g.translate(cx, cy);
     g.strokeStyle = '#fff'; g.lineWidth = 1.5;
     for (const b of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
-      g.save(); g.rotate(b * DEG); g.beginPath(); g.moveTo(0, -80); g.lineTo(0, b % 30 ? -84 : -87); g.stroke(); g.restore();
+      g.save(); g.rotate(b * DEG); g.beginPath(); g.moveTo(0, -arc); g.lineTo(0, -arc - (b % 30 ? 4 : 7)); g.stroke(); g.restore();
     }
     g.rotate(-a.bank); g.fillStyle = '#ffd23c';
-    g.beginPath(); g.moveTo(0, -79); g.lineTo(-5, -70); g.lineTo(5, -70); g.fill();
+    g.beginPath(); g.moveTo(0, 1 - arc); g.lineTo(-5, 10 - arc); g.lineTo(5, 10 - arc); g.fill();
     g.restore();
     g.strokeStyle = '#ffd23c'; g.lineWidth = 3;
     g.beginPath();
@@ -63,7 +68,7 @@ export class Hud {
     if (nav?.active && !a.onGround) {
       const lim = (v, m) => Math.max(-m, Math.min(m, v));
       g.strokeStyle = '#ff63e6'; g.lineWidth = 2.6;
-      const y = cy - lim((nav.guide.pitch - a.pitch) / DEG * ppd, 60), x = cx + lim((nav.guide.bank - a.bank) / DEG * 2.2, 62);
+      const y = cy - lim((nav.guide.pitch - a.pitch) / DEG * ppd, slim ? 40 : 60), x = cx + lim((nav.guide.bank - a.bank) / DEG * 2.2, 62);
       g.beginPath(); g.moveTo(cx - 42, y); g.lineTo(cx + 42, y); g.moveTo(x, cy - 42); g.lineTo(x, cy + 42); g.stroke();
     }
 
@@ -83,10 +88,11 @@ export class Hud {
 
     // Vertical speed
     const vs = a.onGround ? 0 : a.vel.y * FPM;
-    g.fillStyle = '#1a242b'; g.fillRect(426, cy - half, 30, half * 2);
+    g.fillStyle = slim ? '#1a242b80' : '#1a242b'; g.fillRect(426, cy - half, 30, half * 2);
     g.strokeStyle = '#6d7d87'; g.lineWidth = 1;
-    for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(426, cy - i * 38); g.lineTo(433, cy - i * 38); g.stroke(); }
-    const vy = cy - Math.max(-2.2, Math.min(2.2, vs / 1000)) * 38;
+    const vk = slim ? 23 : 38;
+    for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(426, cy - i * vk); g.lineTo(433, cy - i * vk); g.stroke(); }
+    const vy = cy - Math.max(-2.2, Math.min(2.2, vs / 1000)) * vk;
     g.strokeStyle = '#5dff8f'; g.lineWidth = 3;
     g.beginPath(); g.moveTo(456, cy); g.lineTo(428, vy); g.stroke();
     g.fillStyle = '#5dff8f'; g.font = `10px ${FONT}`; g.textAlign = 'right'; g.textBaseline = 'middle';
@@ -95,30 +101,31 @@ export class Hud {
     // Radio altitude
     if (!a.onGround && a.agl * FT < 2500) {
       g.font = `bold 15px ${FONT}`; g.textAlign = 'center';
-      g.fillText(Math.max(0, Math.round(a.agl * FT)), cx, cy + 60);
+      g.fillText(Math.max(0, Math.round(a.agl * FT)), cx, cy + (slim ? 32 : 60));
     }
 
     // Localizer and glideslope
     const guide = a.approachGuide();
     if (guide && !a.onGround) {
+      const dot = slim ? 20 : 26;
       g.strokeStyle = '#fff'; g.lineWidth = 1.2;
       for (const o of [-2, -1, 1, 2]) {
         g.beginPath(); g.arc(cx + o * 26, cy + half - 8, 2.5, 0, 7); g.stroke();
-        g.beginPath(); g.arc(cx + 104, cy + o * 26, 2.5, 0, 7); g.stroke();
+        g.beginPath(); g.arc(cx + 104, cy + o * dot, 2.5, 0, 7); g.stroke();
       }
       g.fillStyle = '#ff63e6';
       const lim = (v) => Math.max(-2.4, Math.min(2.4, v));
       this.#diamond(cx - lim(guide.lateral / 1.2) * 26, cy + half - 8);
-      this.#diamond(cx + 104, cy + lim(guide.vertical / 0.35) * 26);
+      this.#diamond(cx + 104, cy + lim(guide.vertical / 0.35) * dot);
       g.font = `11px ${FONT}`; g.textAlign = 'left';
       g.fillText(`RWY ${guide.runway}`, cx - 110, cy - half + 10);
       g.fillText(`${(guide.dist / 1852).toFixed(1)} NM`, cx - 110, cy - half + 24);
     }
 
     // Heading
-    const hy = 206;
+    const hy = slim ? 124 : 206;
     g.save(); g.beginPath(); g.rect(cx - 115, hy - 14, 230, 32); g.clip();
-    g.fillStyle = '#1a242b'; g.fillRect(cx - 115, hy - 14, 230, 32);
+    g.fillStyle = slim ? '#1a242b80' : '#1a242b'; g.fillRect(cx - 115, hy - 14, 230, 32);
     g.strokeStyle = g.fillStyle = '#d5dee4'; g.lineWidth = 1; g.font = `11px ${FONT}`; g.textAlign = 'center';
     const hd = a.heading;
     for (let d = Math.ceil((hd - 30) / 5) * 5; d <= hd + 30; d += 5) {
@@ -139,7 +146,7 @@ export class Hud {
   #tape(x, w, cy, half, value, tick, label, px, name, color, left) {
     const g = this.g;
     g.save(); g.beginPath(); g.rect(x, cy - half, w, half * 2); g.clip();
-    g.fillStyle = '#1a242b'; g.fillRect(x, cy - half, w, half * 2);
+    g.fillStyle = this.slim ? '#1a242b80' : '#1a242b'; g.fillRect(x, cy - half, w, half * 2);
     g.strokeStyle = '#8c9aa3'; g.fillStyle = '#c4ced5'; g.lineWidth = 1;
     g.font = `12px ${FONT}`; g.textBaseline = 'middle'; g.textAlign = left ? 'right' : 'left';
     const edge = left ? x + w : x, dir = left ? -1 : 1;
@@ -158,13 +165,14 @@ export class Hud {
   }
 
   #map(a, nav) {
-    const g = this.m, w = 170, h = 230, ox = w / 2, oy = 112;
+    const g = this.m, w = 170, { h, slim } = this, ox = w / 2, oy = slim ? 66 : 112;
     const { x: px, z: pz } = a.pos, list = a.env.airports;
-    g.fillStyle = '#0c1318'; g.fillRect(0, 0, w, h);
+    g.clearRect(0, 0, w, h);
+    if (!slim) { g.fillStyle = '#0c1318'; g.fillRect(0, 0, w, h); }
     // Zoom so the nearest airport stays in view, out to 40 km.
     const near = nav?.route && nav.at.toGo < nav.route.total / 2 ? list.find((p) => p.code === nav.route.to[0]) ?? list[0] : list[0], d = near ? Math.hypot(px - near.x, pz - near.z) : Infinity;
     const range = [2500, 5000, 10000, 20000, 40000].find((r) => r > d * 1.1) ?? 40000;
-    const k = 95 / range, c = Math.cos(a.euler.y), s = Math.sin(a.euler.y);
+    const k = (slim ? 58 : 95) / range, c = Math.cos(a.euler.y), s = Math.sin(a.euler.y);
     const at = (x, z) => [ox + ((x - px) * c - (z - pz) * s) * k, oy + ((x - px) * s + (z - pz) * c) * k];
     const line = (x1, z1, x2, z2) => { g.beginPath(); g.moveTo(...at(x1, z1)); g.lineTo(...at(x2, z2)); g.stroke(); };
     g.save(); g.beginPath(); g.rect(0, 0, w, h - 22); g.clip();

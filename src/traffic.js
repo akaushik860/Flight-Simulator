@@ -20,8 +20,10 @@ export function lightTraffic(dark, shine) {
   for (const b of baked.values()) b.light(dark, shine);
 }
 
-const NARROW = { IN: ['a320/indigo', 'a320/airindia', 'b737/akasa', 'a320/indigo', 'b737/spicejet'], other: ['a320/teal', 'b737/ember', 'a320/clearfield', 'a320/teal'] };
-const WIDE = { IN: 'b787/airindia', other: 'b787/teal' };
+const NARROW = { IN: ['a320/indigo', 'a320/airindia', 'b737/akasa', 'a320/indigo', 'b737/spicejet'], 
+  US: ['b737/american', 'a320/delta', 'b737/united', 'b737/southwest'], GB: ['a320/british', 'a320/easyjet', 'b737/ryanair', 'a320/british'],
+  other: ['a320/teal', 'b737/ember', 'a320/clearfield', 'a320/teal'] };
+const WIDE = { IN: 'b787/airindia', US: 'b787/united', GB: 'b787/british', other: 'b787/teal' };
 
 export class Traffic {
   // `height(x, z)` is the ground, `field` an Airfield, `path` the player's own taxi path if any.
@@ -29,7 +31,7 @@ export class Traffic {
     this.field = field;
     this.height = height;
     this.group = new THREE.Group();
-    const home = field.airport.country === 'IN' ? 'IN' : 'other';
+    const home = field.airport.country in NARROW ? field.airport.country : 'other';
     this.narrow = NARROW[home];
     this.wide = WIDE[home];
     this.sets = new Map();

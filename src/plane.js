@@ -133,9 +133,9 @@ function fuselageTexture(T, F, livery) {
       poly(pts, s, livery.belly);
     }
     // The tail colour sweeps down and forward onto the rear hull.
-    const c = livery.sweepColor ?? livery.tail;
+    const c = livery.plainHull ? null : livery.sweepColor ?? livery.tail;
     if (livery.sweepColor && livery.bands[0]) poly([[L * 0.69, 0], [L * 0.8, 180], [L, 180], [L, 0]], s, livery.bands[0]);
-    poly([[L * (livery.sweepColor ? 0.72 : 0.79), 0], [L * (livery.sweepColor ? 0.83 : 0.93), 180], [L, 180], [L, 0]], s, c);
+    if (c) poly([[L * (livery.sweepColor ? 0.72 : 0.79), 0], [L * (livery.sweepColor ? 0.83 : 0.93), 180], [L, 180], [L, 0]], s, c);
     if (livery.windowBand) {
       const d = degAt(-0.12);
       poly([[F.nose * 0.5, d + 1], [L * 0.86, d + 1], [L * 0.86, d + 5], [F.nose * 0.7, d + 5]], s, livery.windowBand);
@@ -213,7 +213,13 @@ function finTexture(livery) {
   cv.width = cv.height = 512;
   const g = cv.getContext('2d');
   g.fillStyle = livery.tail; g.fillRect(0, 0, 512, 512);
-  livery.bands.forEach((c, i) => {
+  for (const [c, ...at] of livery.fin ?? []) {
+    g.fillStyle = c;
+    g.beginPath();
+    for (let i = 0; i < at.length; i += 2) g.lineTo(at[i] * 512, (1 - at[i + 1]) * 512);
+    g.fill();
+  }
+  if (!livery.fin) livery.bands.forEach((c, i) => {
     g.fillStyle = c;
     const o = 150 + i * 105;
     g.beginPath(); g.moveTo(o, 512); g.lineTo(o + 52, 512); g.lineTo(o + 262, 0); g.lineTo(o + 190, 0); g.fill();
