@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { terrainHeight, noise, hash, FIELD_ELEV, BUILDINGS } from './terrain.js';
 import { clearfield } from './clearfield.js';
 import { TIMES, WEATHER, night, litWindows } from './conditions.js';
-import { Rain, Lightning, cloudDeck, DECK_TILE } from './weather.js';
+import { Rain, Lightning, StormCloud, cloudDeck, DECK_TILE } from './weather.js';
 import { Airfield } from './airfield.js';
 import { Ramp } from './ramp.js';
 import { buildRunway, disposeTree } from './runway-mesh.js';
@@ -302,24 +302,35 @@ export class World {
     this.rain = new Rain();
     this.lightning = new Lightning();
     this.deck = cloudDeck();
+    this.tower = new StormCloud();
     // Landing lights shine on the ground after dark.
     this.lamp = new THREE.SpotLight(0xfff1d6, 0, 1000, 0.3, 0.8, 1);
-    scene.add(this.rain.mesh, this.lightning.mesh, this.deck, this.lamp, this.lamp.target);
+    scene.add(this.tower.group, this.rain.mesh, this.lightning.mesh, this.deck, this.lamp, this.lamp.target);
     this.setConditions('day', 'clear');
   }
 
   setConditions(time, weather) {
     this.time = TIMES[time];
-    this.weather = WEATHER[weather];
-    const { time: t, weather: w } = this;
-    night.value = w.cover ? Math.max(t.night, w.storm ? 0.4 : 0.2) : t.night;
+    const { time: t } = this;
     this.exposure = t.exposure;
     this.sunDir.set(...t.sun).normalize();
     this.sun.color.set(t.light);
     this.fill.color.set(t.above);
     this.fill.groundColor.set(t.below);
     this.u.glow.value.set(t.glow);
-    for (const c of this.clouds.children) for (const s of c.children) s.material.color.set(t.cloud).multiplyScalar(w.cover ? 0.5 * w.dim : 1);
+    this.tint = null;
+    this.setWeather(WEATHER[weather]);
+  }
+
+  // Also called during flight, with weather between the presets.
+  setWeather(w) {
+    const { time: t } = this;
+    this.weather = w;
+    night.value = Math.max(t.night, w.cover * (0.2 + 0.2 * w.storm));
+    const tint = Math.round((1 - w.cover * (1 - 0.5 * w.dim)) * 50) / 50;
+    if (tint === this.tint) return;
+    this.tint = tint;
+    for (const c of this.clouds.children) for (const s of c.children) s.material.color.set(t.cloud).multiplyScalar(tint);
   }
 
   // Blends clear air above the clouds with the weather below them.
@@ -329,10 +340,10 @@ export class World {
     // Follows the land below, so high airports are not above their own weather.
     const base = Math.max(this.scenery.cloudBase, this.scenery.env.fallback ?? 0) + 1700;
     this.deckY = this.deckY === undefined || Math.abs(base - this.deckY) > 1500 ? base : this.deckY + (base - this.deckY) * Math.min(1, dt * 0.1);
-    const under = w.cover * (1 - smooth(this.deckY - 60, this.deckY + 160, y));
+    const above = smooth(this.deckY - 60, this.deckY + 160, y), under = w.cover * (w.tall ? 1 : 1 - above);
     const within = w.cover * (1 - smooth(40, 260, Math.abs(y - this.deckY)));
     this.wet = under * w.rain;
-    const strike = this.lightning.update(camera, this.deckY, w.storm, dt), { flash } = this.lightning;
+    const strike = this.lightning.update(camera, w.tall ? Math.max(this.deckY, y + 900) : this.deckY, w.storm, dt), { flash } = this.lightning;
     const grey = col(t.grey).multiplyScalar(w.dim);
     u.haze.value.set(t.haze).lerp(grey, Math.max(under, within));
     u.zenith.value.set(t.zenith).lerp(grey.clone().multiplyScalar(0.72), Math.max(under, within));
@@ -343,12 +354,14 @@ export class World {
     const [near, far] = this.scenery.fog, thick = w.fog ?? [near, far], mix = (a, b, k) => a + (b - a) * k;
     scene.fog.near = mix(mix(near, thick[0], under), 5, within);
     scene.fog.far = mix(mix(far, Math.min(far, thick[1]), under), 420, within);
-    this.sun.intensity = t.power * (1 - under * (w.storm ? 0.93 : 0.85));
-    this.fill.intensity = t.fill * (1 - under * (w.storm ? 0.42 : 0.2)) + flash * under * 1.6;
-    this.deck.visible = w.cover > 0;
+    this.sun.intensity = t.power * (1 - under * (0.85 + 0.08 * w.storm));
+    this.fill.intensity = t.fill * (1 - under * (0.2 + 0.22 * w.storm)) + flash * under * 1.6;
+    this.deck.visible = w.cover > 0.01;
+    this.deck.material.opacity = w.cover;
     this.deck.position.set(Math.round(camera.position.x / DECK_TILE) * DECK_TILE, this.deckY, Math.round(camera.position.z / DECK_TILE) * DECK_TILE);
     this.deck.material.color.set(y > this.deckY ? t.cloud : t.grey).multiplyScalar(y > this.deckY ? 0.9 : 0.95 * w.dim).addScalar(flash * 0.3);
-    this.clouds.visible = !w.cover || y < this.deckY;
+    this.clouds.visible = w.cover < 0.6 || y < this.deckY;
+    this.tower.update(camera, t, w.storm, dt);
     return strike;
   }
 

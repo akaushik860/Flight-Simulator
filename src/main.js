@@ -15,6 +15,10 @@ import { Sound } from './audio.js';
 import { Taxi } from './taxi.js';
 import { track } from './stats.js';
 import { Feedback } from './feedback.js';
+import { Sky, ROOM, AROUND } from './sky.js';
+import { challenge, dayOf, record, standing } from './daily.js';
+import { drawCard, cardText, SITE } from './card.js';
+import { load, save } from './store.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
 import { Shake } from './shake.js';
@@ -59,6 +63,7 @@ const slimHud = new Hud($('pfdSlim'), $('mapSlim'), true);
 const sound = new Sound();
 const bob = new Shake();
 const ptu = new Ptu();
+const sky = new Sky();
 const crew = new Crew($('caption'), sound);
 const cockpit = new Cockpit($('pfd'), $('map'));
 cockpit.group.visible = false;
@@ -120,7 +125,7 @@ function show(id) {
 }
 
 // Menu choices. Airports are database rows; null means Clearfield.
-const choice = { trip: 'free', slot: 'from', from: index.find('VABB'), to: index.find('VAPO'), type: 'a320', livery: 'indigo', time: 'day', weather: 'clear', pace: 'quick', begin: 'gate' };
+const choice = { trip: 'free', slot: 'from', from: index.find('VABB'), to: index.find('VAPO'), type: 'a320', livery: 'indigo', time: 'day', weather: 'changing', pace: 'quick', begin: 'gate' };
 let loadStart = 0, loadFailures = 0, routeReady = true, afterLoad = null, loadToken = 0;
 
 const place = (r) => (r ? `${r[0]}${r[1] ? ` / ${r[1]}` : ''}` : 'Works offline');
@@ -180,13 +185,20 @@ function pick(row, slot = choice.slot) {
 // Metres of route flown before the crew treat a flight as under way, and left to fly after skipping ahead.
 const CLIMB = 14000, ARRIVAL = 22000;
 
+// Cabin windows and paint follow the light outside.
+let lit = -1;
+function relight() {
+  lit = night.value;
+  plane.userData.light(lit, world.time.shine);
+  lightTraffic(lit, world.time.shine);
+}
+
 function applyConditions() {
   world.setConditions(choice.time, choice.weather);
   renderer.toneMappingExposure = world.exposure;
   craft.rough = world.weather.rough;
   craft.wet = world.weather.rain > 0;
-  plane.userData.light(night.value, world.time.shine);
-  lightTraffic(night.value, world.time.shine);
+  relight();
   for (const id of ['time', 'weather', 'pace', 'begin']) $(id).value = choice[id];
 }
 
@@ -283,6 +295,49 @@ function endFlightAids() {
   pathway.setRoute(null);
 }
 
+// Weather that moves in and out during the flight, and what the crew say about storms.
+function skyStep(dt) {
+  const changing = choice.weather === 'changing', { pr } = craft.env;
+  if (changing) {
+    world.setWeather(sky.step(dt, craft, pr));
+    if (Math.abs(night.value - lit) > 0.03) relight();
+  }
+  craft.gusts = world.weather.storm;
+  craft.wet = world.weather.rain > 0.1;
+  const storm = changing ? sky.storm : null;
+  world.tower.place(storm?.at, storm ? Math.max(world.scenery.cloudBase, craft.env.fallback ?? 0) : 0);
+  if (!storm) return;
+  if (sky.ahead && !trip.warned && !craft.onGround && craft.agl > 250) {
+    trip.warned = true;
+    crew.hush();
+    crew.captain(['This is your captain speaking. There is a thunderstorm ahead.', 'Please return to your seats and fasten your seat belts.']);
+  }
+  if (storm.k > 0.4) { trip.rough = (trip.rough ?? 0) + dt; if (!pilot.on) trip.byHand = (trip.byHand ?? 0) + dt; }
+  if (!sky.outcome || trip.weathered) return;
+  trip.weathered = true;
+  if (sky.outcome === 'skipped') return;
+  const points = sky.outcome === 'around' ? 0 : trip.byHand > trip.rough / 2 ? 10 : 5;
+  trip.journey.bonus = points;
+  trip.storm = points ? { value: `+${points}`, note: points === 10 ? 'flown through by hand' : 'flown through on autopilot' } : { value: 'Avoided', note: 'you flew around it' };
+  say(points ? `Through the storm: +${points} points` : 'The storm is behind you', 5);
+  crew.captain(['We are clear of the storm. Thank you for staying in your seats.']);
+}
+
+// The path around the storm, or null when it is too late or hills are in the way.
+function wayAround() {
+  const storm = choice.weather === 'changing' && sky.ahead, at = nav?.at;
+  if (!route || !storm || !at || craft.onGround || trip.around || storm.s - at.s < ROOM) return null;
+  for (const side of [1, -1]) { const points = route.bypass(at.s + 1200, storm.s, side, AROUND); if (points) return points; }
+  return null;
+}
+function goAround() {
+  const points = wayAround();
+  if (!points) return;
+  trip.around = true;
+  route.points = points;
+  say(pilot.on ? 'The autopilot is going around the storm' : 'Going around the storm. Follow the gates', 5);
+}
+
 function endTaxi() {
   if (!taxi) return;
   scene.remove(taxi.group);
@@ -293,6 +348,10 @@ function endTaxi() {
 
 function toMenu() {
   loadToken++;
+  endDaily();
+  sky.start({ kind: 'clear' });
+  world.tower.place(null);
+  applyConditions();
   endTaxi();
   crew.hush();
   endFlightAids();
@@ -314,6 +373,8 @@ function start() {
   ptu.reset();
   trip = { journey: new Journey(), takeoff: mode !== 'approach', called: {}, agl: Infinity, welcomed: mode === 'approach' };
   look.yaw = look.pitch = 0;
+  sky.start({ route, approach: mode === 'approach', skilled: load('landings', 0) > 0, pr: craft.env.pr });
+  applyConditions();
   track('flight-started');
   crew.set({ line: LIVERIES[choice.livery].name, city: route ? city(route.to) : '', here: '' });
   const here = home(), type = TYPES[choice.type], gate = mode !== 'approach' && choice.begin === 'gate';
@@ -405,7 +466,9 @@ function warpLimit() {
   if (!pilot.on || craft.agl < 200) return 1;
   const toGo = nav?.at?.toGo ?? Infinity;
   if (toGo < 6500) return 1;
-  if (toGo < 26000 || craft.agl < 450) return 4;
+  // A storm should be felt, not rushed through.
+  if (choice.weather === 'changing' && sky.ahead?.d < 12000) return 2;
+  if (toGo < 26000 || craft.agl < 450 || (choice.weather === 'changing' && sky.cells.length && sky.near)) return 4;
   return toGo < 60000 || craft.agl < 1500 ? 16 : 64;
 }
 
@@ -444,6 +507,7 @@ function skipAhead() {
   const arrival = route.total - target < 26000;
   world.scenery.recentre(ll.lat, ll.lon);
   const q = route.at(target, ground.pr);
+  if (arrival) sky.skip(route, ground.pr);
   craft.pos.set(q.x, q.h + 3.4, q.z);
   const v = (arrival ? 200 : 250) / KT / Math.sqrt(craft.density);
   craft.vel.set(Math.cos(q.th) * v, q.slope * v, Math.sin(q.th) * v);
@@ -482,6 +546,84 @@ function setPaused(p) {
   else if (!p && state === 'pause') { state = 'fly'; stayAwake(); show(null); crew.pause(false); }
 }
 
+// A picture of the aircraft from the front quarter, for the share card.
+const shot = new THREE.PerspectiveCamera(36, 1, 0.5, 250000);
+function takePhoto() {
+  const { canvas } = { canvas: renderer.domElement }, W = 1080, H = 850, aspect = canvas.width / canvas.height, need = W / H;
+  const groups = [plane, cockpit.group, cabin.group, pathway.group, world.rain.mesh], was = groups.map((o) => o.visible);
+  groups.forEach((o, i) => { o.visible = i === 0; });
+  const { x, y, z } = craft.pos, e = craft.euler.y, fx = -Math.sin(e), fz = -Math.cos(e), len = plane.userData.length;
+  shot.aspect = aspect;
+  shot.fov = aspect < need ? 2 * Math.atan(Math.tan(18 * DEG) * need / aspect) / DEG : 36;
+  shot.position.set(x + (fx * 1.05 - fz * 0.85) * len, y + 3.5, z + (fz * 1.05 + fx * 0.85) * len);
+  shot.position.y = Math.max(shot.position.y, craft.env.groundHeight(shot.position.x, shot.position.z) + 2.5);
+  shot.lookAt(x, y + 1.5, z);
+  shot.updateProjectionMatrix();
+  renderer.render(scene, shot);
+  const out = document.createElement('canvas'), w = aspect < need ? canvas.width : canvas.height * need, h = w / need;
+  out.width = Math.min(W, Math.round(w)); out.height = Math.round(out.width / need);
+  out.getContext('2d').drawImage(canvas, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h, 0, 0, out.width, out.height);
+  groups.forEach((o, i) => { o.visible = was[i]; });
+  return out;
+}
+
+let card = null;
+async function openCard() {
+  const cv = drawCard(trip.photo, trip.card), box = $('card'), blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.92));
+  if (!blob) return;
+  if (card) URL.revokeObjectURL(card.url);
+  card = { url: URL.createObjectURL(blob), file: new File([blob], 'clearfield-flight.jpg', { type: 'image/jpeg' }) };
+  $('cardPic').src = card.url;
+  $('cardPic').alt = [trip.card.title, trip.card.score && `${trip.card.score} out of 100`, trip.card.place].filter(Boolean).join(', ');
+  $('cardSave').href = card.url;
+  $('cardSend').hidden = !navigator.canShare?.({ files: [card.file] });
+  $('cardNote').hidden = true;
+  box.showModal();
+}
+$('cardSend').addEventListener('click', async () => {
+  try { await navigator.share({ files: [card.file], text: `${trip.card.message} https://${SITE}` }); } catch (e) {
+    if (e.name !== 'AbortError') { $('cardNote').textContent = 'Sharing did not work here. Save the picture instead.'; $('cardNote').hidden = false; }
+  }
+});
+$('cardCopy').addEventListener('click', async () => {
+  let words = 'Link copied';
+  try { await navigator.clipboard.writeText(`https://${SITE}`); } catch { words = SITE; }
+  $('cardNote').textContent = words;
+  $('cardNote').hidden = false;
+});
+$('cardClose').addEventListener('click', () => $('card').close());
+$('share').addEventListener('click', openCard);
+
+// The daily challenge borrows the menu's choices and gives them back afterwards.
+let daily = null;
+function startDaily() {
+  const c = challenge(dayOf()), runways = [$('rwy').value, $('rwyTo').value];
+  daily = { ...c, before: { ...choice }, runways };
+  Object.assign(choice, { trip: 'free', slot: 'from', from: index.find(c.from), type: c.type, livery: c.livery, time: c.time, weather: c.weather, pace: 'quick' });
+  fillSlot('from');
+  dress();
+  applyConditions();
+  prepare('approach');
+}
+function endDaily() {
+  if (!daily) return;
+  const { before, runways } = daily;
+  daily = null;
+  Object.assign(choice, before);
+  fillSlot('from'); fillSlot('to');
+  $('rwy').value = runways[0]; $('rwyTo').value = runways[1];
+  dress();
+  showDaily();
+}
+function showDaily() {
+  const c = challenge(dayOf()), { best, streak } = standing(load('daily', null), c.day);
+  $('dName').textContent = c.name;
+  $('dLevel').textContent = c.level;
+  $('dMore').textContent = [best === null ? `${TYPES[c.type].name}, ${TIMES[c.time].name.toLowerCase()}, ${WEATHER[c.weather].name.toLowerCase()}` : `Your best today: ${best}/100`, streak > 1 ? `${streak} days in a row` : ''].filter(Boolean).join('. ');
+  $('dGo').textContent = best === null ? 'Play' : 'Play again';
+}
+$('dGo').addEventListener('click', startDaily);
+
 function finish() {
   state = 'result';
   pilot.release();
@@ -500,8 +642,20 @@ function finish() {
       : taxi?.arrival ? `${arrived ? `Welcome to ${city(route.to)}. ` : ''}Parked with the engines off.`
       : 'Down safely.';
   }
+  const done = trip.landing ?? craft.landed, sum = crash ? null : trip.journey.total(), land = done?.name ? index.find(done.name.split(' ')[0]) : null;
+  // No picture of a crash: the aircraft wear the colours of real airlines.
+  $('share').hidden = !!crash;
+  if (!crash) trip.photo ??= takePhoto();
+  if (!crash) trip.card = cardText({
+    score: sum?.score, grade: sum?.grade, daily: !!daily,
+    place: route ? `${city(route.from)} to ${city(route.to)}` : land ? `Landed at ${city(land)}` : '',
+    line: `${LIVERIES[choice.livery].name}, ${TYPES[choice.type].name}`,
+    extra: trip.storm && trip.journey.bonus ? 'Flew through a thunderstorm' : choice.weather === 'storm' ? 'In a thunderstorm' : done ? `Touchdown ${Math.round(done.sink * FPM)} ft/min` : '',
+  });
+  if (daily && sum && done?.runway) { const r = record(load('daily', null), daily.day, sum.score); save('daily', r); $('rText').textContent += ` Daily challenge: best today ${r.best}/100${r.streak > 1 ? `, ${r.streak} days in a row` : ''}.`; }
   const rows = trip.journey.rows().map((r) => [r.name, r.skipped ? 'Skipped' : `${r.score}/100`, r.note]), l = trip.landing ?? craft.landed;
   if (!crash && l) rows.push(['Touchdown', `${Math.round(l.sink * FPM)} ft/min, ${Math.round(l.speed * KT)} kt`, '']);
+  if (!crash && trip.storm) rows.push(['Thunderstorm', trip.storm.value, trip.storm.note]);
   $('rStats').replaceChildren(...rows.flatMap(([k, v, note]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = k; dd.textContent = v;
@@ -523,6 +677,7 @@ const actions = {
   KeyT: changeWarp,
   KeyE: startEngines,
   KeyN: skipAhead,
+  KeyB: goAround,
   KeyL: () => cycle('time', TIMES),
   KeyK: () => cycle('weather', WEATHER),
 };
@@ -602,7 +757,7 @@ for (const [key, l] of Object.entries(LIVERIES)) {
   group.append(new Option(l.name, key));
 }
 $('livery').addEventListener('change', () => { choice.livery = $('livery').value; dress(); refreshMenu(); });
-for (const [id, act] of [['navAp', toggleAutopilot], ['navWarp', changeWarp], ['navSkip', skipAhead]]) {
+for (const [id, act] of [['navAp', toggleAutopilot], ['navWarp', changeWarp], ['navSkip', skipAhead], ['navAround', goAround]]) {
   // Keep keyboard focus on the game, or Space would press the button again.
   $(id).addEventListener('pointerdown', (e) => e.preventDefault());
   $(id).addEventListener('click', () => { act(); $(id).blur(); });
@@ -612,6 +767,7 @@ fillSlot('to');
 dress();
 applyConditions();
 refreshMenu();
+showDaily();
 
 // One finger or the mouse looks around, two fingers zoom.
 const fingers = new Map();
@@ -662,7 +818,11 @@ function judge(dt) {
     if (a.agl * FT > 1000) report(j.end());
   } else if (!a.onGround && a.hasFlown) {
     if (trip.takeoff || a.agl * FT > 2500) j.begin('flight');
-    if (j.phase === 'flight') j.flight(dt, a, nav?.at && nav.at.s > 9000 && nav.at.toGo > 9000 ? nav.at.cross : 0);
+    // Leaving the route for a storm is fine, until the aircraft is back on it.
+    const cross = nav?.at && nav.at.s > 9000 && nav.at.toGo > 9000 ? nav.at.cross : 0;
+    if (sky.ahead) trip.strayed = true;
+    else if (Math.abs(cross) < 900) trip.strayed = false;
+    if (j.phase === 'flight') j.flight(dt, a, trip.strayed ? 0 : cross, world.weather.storm > 0.1);
   }
 }
 
@@ -676,7 +836,7 @@ function vacate() {
     if (j.phase) j.end();
     report(j.landing(trip.landing));
     // Only safe landings on a runway count.
-    if (trip.landing.runway) track('landing');
+    if (trip.landing.runway) { track('landing'); save('landings', load('landings', 0) + 1); }
   }
   const l = rw && craft.touchdown.runway ? world.scenery.layoutOf(rw.airport.code) : null;
   if (!l?.ramp.traffic.ready) {
@@ -686,6 +846,8 @@ function vacate() {
     return;
   }
   trip.asked = true;
+  // The daily challenge is only the landing.
+  if (daily) return;
   const fx = -Math.sin(craft.euler.y), fz = -Math.cos(craft.euler.y), end = rw.ends.find((e) => e.dx * fx + e.dz * fz > 0.8), { type } = craft, { traffic: t, reserved } = l.ramp;
   if (!end) return;
   const free = (s) => !t.parked.some((p) => p.stand === s);
@@ -933,6 +1095,14 @@ function hint() {
     if (a.throttle < 0.8 && kt < 60) return [by('Hold W for full throttle', 'Push the lever to the top'), false];
     return kt < vr - 4 ? [`${by('Keep centred with A and D', 'Keep centred with the stick')}. Lift off at ${vr} kt`, false] : [by('Hold ↓ to lift the nose', 'Pull the stick down to lift the nose'), false];
   }
+  const storm = choice.weather === 'changing' ? sky.ahead : null;
+  if (storm && a.agl > 250) {
+    if (storm.k > 0.35) return [pilot.on ? 'In the storm. The autopilot is holding on' : Math.abs(a.bank) > 18 * DEG ? 'In the storm: level the wings' : 'In the storm: small, calm movements', false];
+    const nm = `Storm in ${(Math.max(0, storm.d - 8500) / 1852).toFixed(0)} NM`;
+    if (trip.around) return [pilot.on ? 'Going around the storm' : 'Follow the gates around the storm', false];
+    if (trip.canAround) return [`${nm}. ${by('Press B to go around', 'Tap Go around')}, or fly through for bonus points`, false];
+    return [route ? `${nm}. Fly through for bonus points` : `${nm}. Turn away, or fly through for bonus points`, false];
+  }
   if (pilot.on) return [rate > 5 ? `Time is running ${Math.round(rate)} times faster` : '', false];
   const at = nav?.at, landing = at ? at.toGo < 15000 : true;
   if (at && !landing) {
@@ -1019,6 +1189,7 @@ function navPanel() {
   $('navWarp').textContent = `Time ${rate < 5 ? Math.round(rate * 10) / 10 : Math.round(rate)}×${key('T')}`;
   $('navWarp').setAttribute('aria-pressed', warp > 1);
   $('navWarp').hidden = touch.on && !pilot.on;
+  $('navAround').hidden = true;
   if (taxi) {
     const left = Math.max(0, taxi.arrival ? taxi.path.length - taxi.s : taxi.toHold), gate = taxi.phase === 'gate', where = taxi.arrival ? 'parking' : `runway ${runwayEnd.ident}`;
     $('navTitle').textContent = `${route ? `${city(route.from)} to ${city(route.to)}` : 'Free flight'}, ${gate ? 'at the gate' : taxi.phase === 'push' ? 'pushback' : taxi.phase !== 'taxi' ? 'parked' : `taxi ${Math.round(craft.speed * KT)} kt, ${Math.round(left / 10) * 10} m to ${where}`}`;
@@ -1029,7 +1200,10 @@ function navPanel() {
     $('navSkip').textContent = taxi.arrival ? `Skip to parking${key('N')}` : `Skip to runway${key('N')}`;
     return;
   }
-  $('navSkip').hidden = !canSkip();
+  $('navAround').hidden = !trip.canAround;
+  $('navAround').textContent = `Go around${key('B')}`;
+  // One row of buttons on a phone: skipping can wait until the storm is dealt with.
+  $('navSkip').hidden = !canSkip() || (touch.on && trip.canAround);
   $('navSkip').textContent = canSkip() && skipTarget() > route.total - ARRIVAL - 1 ? `Skip to landing${key('N')}` : `Skip to descent${key('N')}`;
 }
 
@@ -1073,6 +1247,9 @@ function tick(dt) {
     judge(dt * rate);
     announce();
     gearHelp();
+    skyStep(held ? 0 : dt * rate);
+    // Looking for a free path costs a little time, so only once a second.
+    if (time > (trip.look ?? 0)) { trip.look = time + 1; trip.canAround = !!wayAround(); }
     while (acc >= STEP && !craft.crashed && !craft.landed) {
       if (pilot.on && steps++ % 4 === 0) {
         const { at } = pilot.fly(craft, route, STEP * 4);
@@ -1131,12 +1308,14 @@ function tick(dt) {
   playMusic();
   if (state !== 'menu' && state !== 'loading') { 
     // Phones show the slim instruments; the full ones are then needed only on the flight deck's own screens.
-    if (!touch.on || (inside() && cam === COCKPIT)) hud.draw(craft, nav);
-    if (touch.on) slimHud.draw(craft, nav);
+    if (!touch.on || (inside() && cam === COCKPIT)) hud.draw(craft, nav, radar());
+    if (touch.on) slimHud.draw(craft, nav, radar());
     panel();
   }
+  if (state === 'fly' && !trip.photo && craft.hasFlown && !craft.onGround && craft.vel.y < -0.4 && craft.agl < 13 && craft.env.runwayAt(craft.pos.x, craft.pos.z)) trip.photo = takePhoto();
   renderer.render(scene, camera);
 }
+const radar = () => (choice.weather === 'changing' ? sky.cells : []);
 
 world.update(craft.pos, camera, 30);
 setTouch(phone);
@@ -1151,4 +1330,4 @@ show('menu');
 requestAnimationFrame(frame);
 // Used by automated play tests.
 // For tests and debugging; left out of the web version.
-if (DEV) window.__sim = { touch, get quality() { return quality; }, bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };
+if (DEV) window.__sim = { sky, touch, get quality() { return quality; }, bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };

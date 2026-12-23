@@ -31,6 +31,8 @@ export class Aircraft {
     this.rough = 0;
     this.wet = false;
     this.bumps = 0;
+    // Thunderstorm gusts, 0 to 1: sudden drops and pushes on a wing.
+    this.gusts = 0;
     this.pos = new Vector3();
     this.vel = new Vector3();
     this.quat = new Quaternion();
@@ -47,6 +49,7 @@ export class Aircraft {
     this.spoiler = false;
     this.gearDown = true;
     this.gearPos = 1;
+    this.push = { left: 0, wait: 2 };
     this.crashed = null;
     this.touchdown = null;
     this.hasFlown = false;
@@ -191,10 +194,25 @@ export class Aircraft {
       this.vel.y += k * 1.1 * (Math.sin(t * 2.3) + Math.sin(t * 4.1 + 1) + Math.sin(t * 6.7 + 2)) * dt;
       this.quat.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), k * 0.03 * (Math.sin(t * 1.7) + Math.sin(t * 3.3 + 2)) * dt));
     }
+    if (this.gusts > 0.05) this.#gust(dt);
     this.vel.addScaledVector(accel, dt);
     this.#cushion(dt);
     this.pos.addScaledVector(this.vel, dt);
     if (this.agl > 15) this.hasFlown = true;
+  }
+
+  #gust(dt) {
+    const p = this.push;
+    if (p.left > 0) {
+      const k = dt / 0.6;
+      p.left -= dt;
+      this.vel.y += p.lift * k;
+      this.quat.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), p.roll * k));
+    } else if ((p.wait -= dt) <= 0) {
+      // None on the way down to a runway: landing in a storm is hard enough.
+      const size = this.gusts * (this.agl < 600 ? 0 : 1), any = () => 0.5 + Math.random() * 0.5;
+      Object.assign(p, { left: 0.6, wait: 1.5 + Math.random() * 4, lift: (Math.random() < 0.7 ? -5 : 4) * any() * size, roll: (Math.random() < 0.5 ? -13 : 13) * DEG * any() * size, fresh: size });
+    }
   }
 
   // Help for the flare: close above a runway or just short of one, wheels down and wings nearly

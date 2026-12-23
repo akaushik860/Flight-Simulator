@@ -225,6 +225,28 @@ export class Route {
     return { ...p, h: a.h + (b.h - a.h) * t, slope: (b.h - a.h) / (b.s - a.s), th: a.th, s };
   }
 
+  // The path moved to one side of something in the way, such as a storm at distance `centre`. It leaves the
+  // old path at `from`; `side` is 1 for right, -1 for left. Null when hills or missing data forbid it.
+  bypass(from, centre, side, wide) {
+    const near = centre - 4500, far = centre + 4500, lead = near - from, back = far + Math.min(17000, Math.max(14000, lead));
+    if (lead < 14000 || back > this.total - 15000) return null;
+    const ease = (t) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * k); };
+    const points = this.points.map((p, i, all) => {
+      const off = side * wide * ease((p.s - from) / lead) * (1 - ease((p.s - far) / (back - far)));
+      if (!off) return { ...p };
+      const a = all[Math.max(0, i - 1)], b = all[Math.min(all.length - 1, i + 1)], perMetre = Math.hypot(b.u - a.u, b.v - a.v) / (b.s - a.s);
+      return { ...p, moved: true, u: p.u - Math.sin(p.th) * off * perMetre, v: p.v + Math.cos(p.th) * off * perMetre };
+    });
+    const { prA, elevation } = this;
+    for (const p of points) {
+      if (!p.moved || !elevation) continue;
+      const x = (p.u - prA.u0) * prA.span, z = (p.v - prA.v0) * prA.span;
+      for (const [i, j] of [[0, 0], [1500, 0], [-1500, 0], [0, 1500], [0, -1500]]) if (!((elevation.at(x + i, z + j, 9) ?? Infinity) < p.h - 300)) return null;
+    }
+    points.forEach((p, i) => { const m = points[Math.max(0, i - 1)], n = points[Math.min(points.length - 1, i + 1)]; if (p.moved || n.moved || m.moved) p.th = Math.atan2(n.v - m.v, n.u - m.u); });
+    return points;
+  }
+
   reset() { this.index = 0; }
 
   // Where the aircraft is relative to the path. `cross` is metres right of it.

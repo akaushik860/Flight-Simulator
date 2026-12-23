@@ -21,9 +21,10 @@ export class Hud {
   }
 
   // nav: { route, at, guide, active } when guidance is available.
-  draw(a, nav) {
+  // `cells` are the showers and storms on the weather radar.
+  draw(a, nav, cells = []) {
     this.#pfd(a, nav);
-    this.#map(a, nav);
+    this.#map(a, nav, cells);
   }
 
   #pfd(a, nav) {
@@ -164,7 +165,7 @@ export class Hud {
     g.fillText(left ? `${name} kt` : `${name} ft`, x + w / 2, cy + half + 13);
   }
 
-  #map(a, nav) {
+  #map(a, nav, cells) {
     const g = this.m, w = 170, { h, slim } = this, ox = w / 2, oy = slim ? 66 : 112;
     const { x: px, z: pz } = a.pos, list = a.env.airports;
     g.clearRect(0, 0, w, h);
@@ -183,6 +184,12 @@ export class Hud {
       const from = Math.max(0, here.s - range * 2), to = Math.min(route.total, here.s + range * 3), n = 90;
       for (let i = 0; i <= n; i++) { const p = route.at(from + (to - from) * i / n, pr); g.lineTo(...at(p.x, p.z)); }
       g.stroke();
+    }
+    // Weather radar: green for rain, yellow and red for a storm.
+    for (const c of cells) {
+      if (!c.at) continue;
+      const [cx, cy] = at(c.at.x, c.at.z), rings = c.kind === 'storm' ? [[c.edge, '#3fae5a66'], [c.edge * 0.68, '#ffd23c77'], [c.core * 1.1, '#ff3b30aa']] : [[c.edge * 0.8, '#3fae5a55']];
+      for (const [r, fill] of rings) { g.fillStyle = fill; g.beginPath(); g.arc(cx, cy, r * k, 0, 7); g.fill(); }
     }
     for (const ap of list) {
       if (Math.hypot(ap.x - px, ap.z - pz) > range * 1.7) continue;

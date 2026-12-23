@@ -73,6 +73,12 @@ export class Crew {
     this.#next();
   }
 
+  // The captain speaks to the cabin before anyone else does.
+  captain(lines) {
+    this.queue.unshift(...lines.map((text, i) => ({ who: 'Captain', voice: 'deck', text, rate: 1, chime: !i })));
+    this.#next();
+  }
+
   // Tower messages wait for the crew's current sentence, then go first.
   tower(text, spoken = text) {
     this.queue.unshift({ who: 'Tower', voice: 'tower', text, spoken, rate: 1.16, radio: true });

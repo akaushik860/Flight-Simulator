@@ -72,11 +72,56 @@ export function cloudDeck() {
   map.repeat.set(24, 24);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(240000, 240000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(240000, 240000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, transparent: true }));
   m.frustumCulled = false;
+  m.renderOrder = -1;
   return m;
 }
 export const DECK_TILE = 10000;
+
+// A thunderstorm seen from outside: a dark tower with a flat top, lit from within by lightning.
+export class StormCloud {
+  constructor() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d'), r = g.createRadialGradient(64, 64, 4, 64, 64, 63);
+    r.addColorStop(0, 'rgba(255,255,255,.95)'); r.addColorStop(0.55, 'rgba(255,255,255,.6)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+    const map = new THREE.CanvasTexture(cv);
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    for (let i = 0; i < 34; i++) {
+      const h = i / 33, top = h > 0.8, wide = top ? 6200 : 3600 - 900 * h, a = i * 2.4;
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, transparent: true, fog: false }));
+      s.position.set(Math.cos(a) * wide * (0.35 + 0.4 * ((i * 0.618) % 1)), 900 + h * 8200, Math.sin(a) * wide * (0.35 + 0.4 * ((i * 0.382) % 1)));
+      s.scale.set(top ? 8200 : 5200, top ? 2300 : 3600, 1);
+      s.userData.shade = 0.13 + 0.3 * h * h;
+      this.group.add(s);
+    }
+    this.flash = 0;
+    this.wait = 3;
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  // `at` is the storm's place in the scenery and its ground height, or null.
+  place(at, ground = 0) {
+    this.group.visible = !!at;
+    if (at) this.group.position.set(at.x, ground, at.z);
+  }
+
+  // `inside` is how deep the aircraft is in the storm: the tower gives way to grey air.
+  update(camera, time, inside, dt) {
+    if (!this.group.visible) return;
+    this.flash *= Math.exp(-dt * 6);
+    if ((this.wait -= dt) < 0) { this.wait = 1.5 + Math.random() * 5; this.flash = this.calm ? 0.15 : 0.9; this.spot = Math.floor(Math.random() * 26); }
+    const day = 1 - 0.82 * time.night;
+    this.group.children.forEach((s, i) => {
+      const lit = Math.max(0, 1 - Math.abs(i - this.spot) / 6) * this.flash;
+      s.material.color.setRGB(s.userData.shade * day + lit * 0.9, s.userData.shade * day * 1.05 + lit * 0.92, s.userData.shade * day * 1.16 + lit);
+      s.material.opacity = 0.9 * Math.max(0, 1 - inside * 2.5);
+    });
+  }
+}
 
 export class Lightning {
   constructor() {
@@ -93,11 +138,11 @@ export class Lightning {
     this.flash *= Math.exp(-dt * 5);
     this.mesh.material.opacity = Math.min(1, this.flash * 1.6);
     this.mesh.visible = this.flash > 0.03;
-    if (!amount) return 0;
-    this.wait -= dt;
+    if (amount < 0.1) return 0;
+    this.wait -= dt * amount;
     if (this.wait > 0) return 0;
     this.wait = 5 + Math.random() * 9;
-    const dist = 2500 + Math.random() * 6000;
+    const dist = 1500 + Math.random() * 7000;
     this.flash = this.calm ? 0.15 : 1 - dist / 14000;
     if (camera.position.y < top) this.#bolt(camera, top, dist);
     else this.mesh.geometry.setIndex([]);

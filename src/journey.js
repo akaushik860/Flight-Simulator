@@ -82,12 +82,12 @@ export class Journey {
     if (a.stallWarn) this.#lose('stall warning', 12 * dt);
   }
 
-  // `cross` is metres from the route, 0 in free flight.
-  flight(dt, a, cross = 0) {
+  // `cross` is metres from the route, 0 in free flight. In a storm the bumps are not the pilot's fault.
+  flight(dt, a, cross = 0, storm = false) {
     this.time += dt;
     this.g += ((a.gLoad ?? 1) - this.g) * Math.min(1, dt * 2);
-    this.#lose('rough handling', Math.max(0, Math.abs(this.g - 1) - 0.35) * 7 * dt);
-    this.#lose('banked too steeply', Math.max(0, Math.abs(a.bank) / DEG - 34) * 0.15 * dt);
+    if (!storm) this.#lose('rough handling', Math.max(0, Math.abs(this.g - 1) - 0.35) * 7 * dt);
+    if (!storm) this.#lose('banked too steeply', Math.max(0, Math.abs(a.bank) / DEG - 34) * 0.15 * dt);
     this.#lose('flew too fast', Math.max(0, a.ias * KT - 335) * 0.1 * dt, 25);
     this.#lose('left the route', Math.max(0, Math.abs(cross) - 900) * 0.001 * dt, 25);
     if (a.gearPos > 0.5 && a.agl * FT > 6000) this.#lose('gear left down', 0.5 * dt, 15);
@@ -108,7 +108,7 @@ export class Journey {
     let sum = 0, weight = 0;
     for (const [k, d] of Object.entries(this.done)) if (!d.skipped) { sum += d.score * PHASES[k].weight; weight += PHASES[k].weight; }
     if (!weight) return null;
-    const score = Math.round(sum / weight);
+    const score = Math.min(100, Math.round(sum / weight) + (this.bonus ?? 0));
     return { score, grade: GRADES.find(([s]) => score >= s)[1] };
   }
 

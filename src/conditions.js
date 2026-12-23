@@ -9,10 +9,22 @@ export const TIMES = {
 
 // `cover` is how closed the cloud layer is; fog distances are in metres.
 export const WEATHER = {
+  changing: { name: 'Changing', cover: 0, rain: 0, storm: 0, rough: 0, dim: 1, fog: null },
   clear: { name: 'Clear', cover: 0, rain: 0, storm: 0, rough: 0, dim: 1, fog: null },
   rain: { name: 'Rain', cover: 1, rain: 0.6, storm: 0, rough: 0.3, dim: 0.95, fog: [900, 15000] },
   storm: { name: 'Thunderstorm', cover: 1, rain: 1, storm: 1, rough: 1, dim: 0.62, fog: [500, 10000] },
 };
+
+// Weather between the presets: `wet` leads from clear to rain, `rage` from there to a thunderstorm, both
+// 0 to 1. Clouds close first, then the rain starts. `tall` weather also reaches above the cloud layer.
+export function mixWeather(wet, rage, tall = false) {
+  const { rain, storm } = WEATHER, mix = (a, b, k) => a + (b - a) * k, late = (from) => Math.max(0, (wet - from) / (1 - from));
+  const fog = [0, 1].map((i) => mix(mix([5000, 45000][i], rain.fog[i], wet), storm.fog[i], rage));
+  return {
+    name: WEATHER.changing.name, tall, cover: Math.min(1, wet * 2), rain: mix(rain.rain * late(0.35), storm.rain * late(0.35), rage), storm: rage,
+    rough: mix(rain.rough * wet, storm.rough, rage), dim: mix(mix(1, rain.dim, wet), storm.dim, rage), fog,
+  };
+}
 
 const HASH = 'float lh(vec2 p){ p = mod(p, 512.); vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }';
 

@@ -78,6 +78,10 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 #feedback h2 { font-size: 24px; } #feedback p { margin: 8px 0 16px; font-size: 13px; color: var(--dim); } #feedback .error { margin-bottom: 14px; }
 #feedback textarea { display: block; width: 100%; resize: vertical; font: inherit; font-size: 16px; color: var(--text); background: #1b262d; border: 1px solid #546772; border-radius: 5px; padding: 10px 12px; } #feedback textarea::placeholder { color: var(--dim); } #feedback textarea:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
 .stars { display: flex; align-items: center; margin: 6px 0 14px -6px; } .stars label { position: relative; width: 46px; margin: 0; text-align: center; font-size: 36px; line-height: 46px; color: #546772; cursor: pointer; border-radius: 6px; } .stars label.lit { color: var(--go); } .stars label:has(:focus-visible) { outline: 3px solid #fff; } .stars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } #fbWord { margin-left: 8px; font-weight: 600; }
+#card { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; padding: 16px; border: 0; border-radius: 8px; background: #0c1318; color: var(--text); } #card::backdrop { background: #000a; }
+#cardPic { display: block; width: min(100%, 448px, calc((100vh - 170px) * 0.8)); aspect-ratio: 4 / 5; margin: 0 auto 14px; } #cardNote { margin-bottom: 12px; font-weight: 600; text-align: center; } #card .row { justify-content: center; max-width: 480px; }
+.button { font-weight: 600; color: var(--text); background: #24323b; border-radius: 5px; padding: 11px 18px; text-decoration: none; } .button:hover { background: #31434e; }
+#daily { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 12px; background: #1b262d; border-radius: 6px; } #daily > div { flex: 1; min-width: 0; line-height: 1.35; } #daily small { display: block; color: var(--go); font-size: 12.5px; font-weight: 600; } #daily strong { display: block; font-size: 15px; } #daily div > span { color: var(--dim); font-size: 13px; } #daily button { padding: 9px 16px; }
 #touch, .bytouch, #deck .slim { display: none; }
 /* Touch screens. --l, --r and --b keep clear of rounded corners and the camera notch. */
 .touch { --l: max(10px, env(safe-area-inset-left)); --r: max(10px, env(safe-area-inset-right)); --b: max(10px, env(safe-area-inset-bottom)); --t: max(8px, env(safe-area-inset-top)); touch-action: manipulation; }
@@ -125,7 +129,7 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
   <div id="nav"><b id="navTitle"></b>
     <dl><dt>To go</dt><dd id="navGo"></dd><dt>Next</dt><dd id="navNext"></dd><dt>Path</dt><dd id="navAim"></dd></dl>
     <div id="navScore" hidden></div>
-    <div class="row"><button id="navAp"></button><button id="navWarp"></button><button id="navSkip">Skip to descent</button></div></div>
+    <div class="row"><button id="navAp"></button><button id="navWarp"></button><button id="navSkip">Skip to descent</button><button id="navAround" hidden></button></div></div>
   <div id="hint" role="status"></div>
   <div id="caption" aria-live="polite" hidden><b></b><span></span></div>
   <div id="deck">
@@ -152,6 +156,7 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 </div>
 <section id="menu" class="sheet">
   <h1>Clearfield Flight</h1>
+  <div id="daily"><div><small>Daily challenge: <span id="dLevel"></span></small><strong id="dName"></strong><span id="dMore"></span></div><button id="dGo">Play</button></div>
   <div class="seg" role="group" aria-label="Flight type"><button data-trip="free">Free flight</button><button data-trip="route">Airport to airport</button></div>
   <div class="stop"><button class="slot" id="from"><small>From</small><strong></strong><span></span></button><select id="rwy" aria-label="Departure runway"></select></div>
   <div class="stop onlytrip"><button class="slot" id="to"><small>To</small><strong></strong><span></span></button><select id="rwyTo" aria-label="Arrival runway"></select></div>
@@ -176,7 +181,7 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
   </dl><dl class="keys bykey">
     <dt>W / S</dt><dd>Throttle up / down, up to 30% while taxiing</dd><dt>↓ / ↑</dt><dd>Nose up / down</dd><dt>← / →</dt><dd>Bank left / right</dd>
     <dt>A / D</dt><dd>Rudder, steer on the ground</dd><dt>F / V</dt><dd>Flaps down / up</dd><dt>G</dt><dd>Landing gear</dd>
-    <dt>X</dt><dd>Spoilers</dd><dt>Space</dt><dd>Brakes</dd><dt>C</dt><dd>Change view: chase, cockpit, window seat, orbit, tower. Drag to look around</dd><dt>Z</dt><dd>Autopilot, or automatic taxi on the ground</dd><dt>T</dt><dd>Speed up time, autopilot only</dd><dt>E</dt><dd>Start the engines at the gate</dd><dt>N</dt><dd>Skip the taxi, or skip ahead on a route</dd><dt>L / K</dt><dd>Time of day / weather</dd><dt>P / R</dt><dd>Pause / restart</dd>
+    <dt>X</dt><dd>Spoilers</dd><dt>Space</dt><dd>Brakes</dd><dt>C</dt><dd>Change view: chase, cockpit, window seat, orbit, tower. Drag to look around</dd><dt>Z</dt><dd>Autopilot, or automatic taxi on the ground</dd><dt>T</dt><dd>Speed up time, autopilot only</dd><dt>E</dt><dd>Start the engines at the gate</dd><dt>N</dt><dd>Skip the taxi, or skip ahead on a route</dd><dt>B</dt><dd>Go around a storm ahead</dd><dt>L / K</dt><dd>Time of day / weather</dd><dt>P / R</dt><dd>Pause / restart</dd>
   </dl></details>
   <div class="row" id="extras"><button data-music>Music on</button><button id="full" hidden>Full screen</button><button data-feedback="menu">Feedback</button></div>
   <p id="build" hidden></p>
@@ -188,7 +193,11 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 <section id="pause" class="sheet" hidden><h2>Paused</h2><p>Your flight is held where you left it.</p>
   <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-music>Music on</button><button id="allSound" class="bytouch">Sound on</button></div></section>
 <section id="result" class="sheet" hidden><h2 id="rTitle"></h2><p id="rText"></p><dl id="rStats"></dl>
-  <div class="row"><button class="main" data-again>Fly again</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button></div></section>
+  <div class="row"><button class="main" data-again>Fly again</button><button id="share">Share picture</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button></div></section>
+<dialog id="card" aria-label="Share your flight">
+  <img id="cardPic" alt=""><div id="cardNote" role="status" hidden></div>
+  <div class="row"><button class="main" id="cardSend">Share</button><a class="button" id="cardSave" download="clearfield-flight.jpg">Save picture</a><button id="cardCopy">Copy link</button><button id="cardClose">Close</button></div>
+</dialog>
 <dialog id="feedback" aria-labelledby="fbTitle">
   <form novalidate>
     <h2 id="fbTitle">How do you like the game?</h2>
