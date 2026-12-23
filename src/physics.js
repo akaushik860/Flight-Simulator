@@ -192,8 +192,22 @@ export class Aircraft {
       this.quat.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), k * 0.03 * (Math.sin(t * 1.7) + Math.sin(t * 3.3 + 2)) * dt));
     }
     this.vel.addScaledVector(accel, dt);
+    this.#cushion(dt);
     this.pos.addScaledVector(this.vel, dt);
     if (this.agl > 15) this.hasFlown = true;
+  }
+
+  // Help for the flare: close above a runway or just short of one, wheels down and wings nearly
+  // level, the descent slows and a low nose comes up by itself. A dive gets no help.
+  #cushion(dt) {
+    const h = this.agl;
+    if (!this.hasFlown || h > 45 || this.gearPos < 0.95 || Math.abs(this.bank) > 15 * DEG) return;
+    const extra = -this.vel.y - (1.8 + Math.max(0, h) * 0.13);
+    if (extra <= 0 || this.vel.y < -13) return;
+    const { x, z } = this.pos;
+    if (!this.env.runwayAt(x, z) && !(this.approachGuide()?.dist < 700)) return;
+    this.vel.y += Math.min(6, extra * 2.5) * dt;
+    if (h < 25 && this.pitch < 1 * DEG) this.quat.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 3 * DEG * dt));
   }
 
   #ground(accel, dt) {
@@ -259,8 +273,8 @@ export class Aircraft {
     if (sink <= 0 && slope < 0.12) return;
     if (slope > 0.12) return this.#crash('Flew into terrain');
     if (this.gearPos < 0.95) return this.#crash('Landing gear was not down');
-    if (sink > 5.5) return this.#crash(`Touched down too hard: ${Math.round(sink * FPM)} ft/min`);
-    if (Math.abs(this.bank) > 9 * DEG) return this.#crash('Wing hit the ground');
+    if (sink > 7.5) return this.#crash(`Touched down too hard: ${Math.round(sink * FPM)} ft/min`);
+    if (Math.abs(this.bank) > 12 * DEG) return this.#crash('Wing hit the ground');
     if (this.pitch < -3 * DEG) return this.#crash('Nose hit the ground first');
     if (Math.abs(this.beta) > 14 * DEG) return this.#crash('Landed sideways');
 

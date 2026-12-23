@@ -95,6 +95,19 @@ test('gear-up and hard landings crash', () => {
   assert.match(a.crashed, /hard/);
 });
 
+test('an approach flown without a flare lands safely, a dive still crashes', () => {
+  const a = new Aircraft();
+  const near = (sink) => { a.reset('approach'); a.pos.set(0, FIELD_ELEV + 40, 1000); a.vel.set(0, -sink, -70); };
+  near(6);
+  run(a, 15, (p) => { p.throttle = 0.19; });
+  assert.equal(a.crashed, null);
+  assert.ok(a.touchdown.runway && a.touchdown.sink < 4);
+  near(16);
+  a.quat.setFromEuler(a.euler.set(-10 * DEG, a.euler.y, 0));
+  run(a, 15);
+  assert.ok(a.crashed);
+});
+
 test('approach path clears terrain', () => {
   for (const s of [1, -1]) for (let d = 0; d < 15000; d += 50) {
     const path = FIELD_ELEV + d * Math.tan(3 * DEG);
