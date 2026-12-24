@@ -735,10 +735,12 @@ addEventListener('blur', () => { keys.clear(); setPaused(true); });
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), { once: true, capture: true });
 addEventListener('click', () => { if (sound.ctx?.state !== 'running') sound.start(); crew.unlock(); }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) crew.open = false; });
-// Counts visits to our Instagram page, and which link was used. A middle click opens it too.
+// Counts visits to our Instagram page and homepage, and which link was used. A middle click opens them too.
 for (const type of ['click', 'auxclick']) document.addEventListener(type, (e) => {
   const link = e.button < 2 && e.target.closest?.('a[href*="instagram.com"]');
   if (link) track('instagram-clicked', { from: link.closest('#insta') ? 'menu' : link.closest('#feedback') ? 'feedback' : 'after flight' });
+  const home = e.button < 2 && e.target.closest?.('#home, #by a');
+  if (home) track('home-clicked', { from: home.id === 'home' ? 'button' : 'credit' });
 });
 new Feedback($('feedback'), () => ({ device: !touch.on ? 'computer' : Math.min(innerWidth, innerHeight) < 600 ? 'phone' : 'tablet' }));
 let music = true;

@@ -1,4 +1,5 @@
 import { challenge, dayOf } from '../daily.js';
+import { track } from '../stats.js';
 
 const today = document.getElementById('today'), buddy = document.getElementById('buddy'), face = document.getElementById('face');
 today.querySelector('b').textContent = challenge(dayOf()).name;
@@ -10,3 +11,6 @@ addEventListener('pointermove', (e) => {
   face.style.transform = `translate(${(dx / d * k).toFixed(2)}px, ${(dy / d * k * 0.8).toFixed(2)}px)`;
 });
 buddy.addEventListener('click', () => { buddy.classList.remove('hop'); void buddy.offsetWidth; buddy.classList.add('hop'); });
+for (const type of ['click', 'auxclick']) document.addEventListener(type, (e) => {
+  if (e.button < 2 && e.target.closest?.('a[href*="instagram.com"]')) track('instagram-clicked', { from: 'homepage' });
+});

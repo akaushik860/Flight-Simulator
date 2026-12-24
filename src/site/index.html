@@ -46,6 +46,8 @@ h2 { font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em
 
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .top a { display: flex; align-items: center; gap: 8px; padding: 8px 0; color: inherit; font-size: 16px; font-weight: 600; text-decoration: none; white-space: nowrap; } .top a:hover { text-decoration: underline; text-underline-offset: 4px; } .top a svg { width: 27px; height: 18px; border-radius: 3px; }
+.links { display: flex; align-items: center; gap: 18px; } .top .insta { width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; background: var(--ink); color: #fff; } .top .insta:hover { background: #3a3060; } .top .insta svg { width: 23px; height: 23px; border-radius: 0; }
+.talk { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: 20px; padding: 0 43px; } .talk p { font-size: 20px; font-weight: 600; }
 #mission { display: grid; grid-template-columns: 1fr 1.150fr; gap: 64px; padding: 92px 0 84px; scroll-margin-top: 0; }
 .dream { display: flex; flex-direction: column; justify-content: space-between; gap: 36px; }
 #mission h2 { font-size: clamp(44px, 5.600vw, 68px); line-height: 1.040; letter-spacing: -.02em; } #mission h2 span { display: block; }
@@ -68,17 +70,21 @@ h2 { font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em
   .hero > div { padding: 24px 0 26px; }
   h1 svg { height: 14.500vw; } h1 svg.deep { height: calc(14.500vw * 1.258); } h1 svg + svg { margin-top: 6px; }
   .hero p { margin-top: 16px; font-size: 18px; width: 52%; }
-  #buddy { position: absolute; right: 10px; bottom: -6px; width: 37vw; margin: 0; }
+  #buddy { position: absolute; right: 10px; bottom: -6px; width: min(37vw, 132px); margin: 0; }
   .game { grid-template-columns: 1fr; border-radius: 18px; position: relative; }
   .game img { min-height: 0; aspect-ratio: 9 / 5; }
   .about { padding: 22px 20px 24px; } h2 { font-size: 29px; }
   /* Over the picture, so a phone shows it without scrolling. */
   .play { position: absolute; right: 14px; top: calc((100vw - 32px) * 5 / 9 - 14px); translate: 0 -100%; margin: 0; }
-  .top a { font-size: 14.500px; } .top a svg { width: 24px; height: 16px; }
+  .links { gap: 12px; } .top { gap: 10px; } .top .brand svg { width: 140px; } .top .insta { width: 40px; height: 40px; }
+  .talk { flex-direction: column; align-items: stretch; gap: 12px; margin-top: 24px; padding: 0 20px; text-align: center; } .talk p { font-size: 18px; } .talk .button { overflow-wrap: anywhere; }
+  .top a { font-size: 14.500px; } .top a svg { width: 24px; height: 16px; } .top .insta svg { width: 21px; height: 21px; }
   .dream { display: block; } .dream svg { margin-top: 22px; }
   #mission { display: block; padding: 52px 0 48px; } #mission h2 { font-size: 12.200vw; } .dream { margin-bottom: 30px; } .dream svg { width: 56vw; } .story .loud { font-size: 22px; }
   .next { flex-direction: column; align-items: stretch; gap: 14px; padding: 20px; margin-top: 14px; text-align: center; border-radius: 18px; } .next p { font-size: 18px; }
 }
+@media (min-width: 501px) and (max-width: 560px) { #buddy { width: 100px; } }
+@media (max-width: 350px) { .links { gap: 8px; } .top .brand svg { width: 108px; } .top a { font-size: 13px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -86,7 +92,7 @@ h2 { font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em
 <main>
   <header class="top"><div class="brand" role="img" aria-label="Tiny Gamepad"><!--WORD:tiny gamepad--></div>
     <!-- The flag is drawn because Windows has no flag emoji. -->
-    <a href="#mission">Made in India <svg viewBox="0 0 30 20" aria-hidden="true"><path fill="#ff9933" d="M0 0h30v7H0z"/><path fill="#fff" d="M0 6.7h30v6.6H0z"/><path fill="#138808" d="M0 13.3h30V20H0z"/><circle cx="15" cy="10" r="2.5" fill="none" stroke="#000080" stroke-width=".7"/><path stroke="#000080" stroke-width=".35" d="M12.5 10h5M15 7.5v5M13.2 8.2l3.6 3.6M16.8 8.2l-3.6 3.6"/></svg></a></header>
+    <div class="links"><a href="#mission">Made in India <svg viewBox="0 0 30 20" aria-hidden="true"><path fill="#ff9933" d="M0 0h30v7H0z"/><path fill="#fff" d="M0 6.7h30v6.6H0z"/><path fill="#138808" d="M0 13.3h30V20H0z"/><circle cx="15" cy="10" r="2.5" fill="none" stroke="#000080" stroke-width=".7"/><path stroke="#000080" stroke-width=".35" d="M12.5 10h5M15 7.5v5M13.2 8.2l3.6 3.6M16.8 8.2l-3.6 3.6"/></svg></a><!--IG--></div></header>
   <section class="hero">
     <div>
       <h1 aria-label="Got five minutes?"><!--WORD:got five--><!--WORD:minutes?--></h1>
@@ -130,6 +136,7 @@ h2 { font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em
     </div>
   </section>
   <section class="next"><p>The next tiny game will land here.</p><!--FOLLOW--></section>
+<!--MAIL-->
 </main>
 <script>/*HOME*/</script>
 </body>

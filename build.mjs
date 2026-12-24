@@ -9,7 +9,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
 const open = process.argv.includes('--public');
 const bundle = async (options) => (await build({ bundle: true, minify: true, write: false, ...options })).outputFiles[0].text;
-const { umamiWebsiteId: site, domains, instagram, oldHost, home, leaderboard } = JSON.parse(await readFile('web.config.json', 'utf8'));
+const { umamiWebsiteId: site, domains, instagram, oldHost, home, leaderboard, email } = JSON.parse(await readFile('web.config.json', 'utf8'));
 if (site && !/^[0-9a-f-]{36}$/i.test(site)) throw new Error('umamiWebsiteId in web.config.json is not a valid ID');
 // `data-domains` keeps test copies on other addresses out of the numbers.
 const tracker = site ? `\n<script defer src="https://cloud.umami.is/script.js" data-website-id="${site}" data-domains="${domains}"></script>` : '';
@@ -19,10 +19,16 @@ if (account && !/^[\w.]{1,30}$/.test(account)) throw new Error('instagram in web
 // The leaderboard's server (server/worker.js); without one the game hides the leaderboard.
 const board = JSON.stringify(process.env.BOARD ?? leaderboard ?? '');
 const follow = account ? `<a class="button" href="https://www.instagram.com/${account}/" target="_blank" rel="noopener">Follow @${account}</a>` : '';
+// The email button appears once web.config.json has an address. It is public, so never a private one.
+const mail = process.env.EMAIL ?? email;
+if (mail && !/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(mail)) throw new Error('email in web.config.json is not a valid address');
+const talk = mail ? `  <section class="talk"><p>Have a question or feedback?</p><a class="button" href="mailto:${mail}?subject=Tiny%20Gamepad">${mail}</a></section>` : '';
+const camera = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.4"/><circle cx="17.4" cy="6.6" r="1.3" fill="currentColor" stroke="none"/></svg>';
 const profile = `<a href="https://www.instagram.com/${account}/" target="_blank" rel="noopener">@${account}</a>`;
 const fill = (html, studio) => html.replaceAll('<!--FOLLOW-->', follow)
   .replace('<!--INSTA-->', account ? `  <p id="insta">Follow ${profile} on Instagram. Feedback? DM us.</p>\n` : '')
   .replace('<!--DM-->', account ? ` Want a reply? DM ${profile} on Instagram.` : '')
+ .replace('<!--HOME-->', `<a id="home" href="${home}/" aria-label="Home: all Tiny Gamepad games"><svg viewBox="5 28 90 51" aria-hidden="true"><path d="M31 29H69C83 29 90 40 93 57C96 73 88 80 80 75C74 71 73 65 65 65H35C27 65 26 71 20 75C12 80 4 73 7 57C10 40 17 29 31 29Z" fill="#211a3a"/><path d="M31 37V52M23.5 44.5H38.5" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="69" cy="44.5" r="8" fill="#ff4f5e"/><path d="M44 51.5a6.7 6.7 0 0 0 12.6 0" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/></svg>Home</a>`)
  .replace('<!--STUDIO-->', studio);
 const source = await readFile('src/index.html', 'utf8'), page = fill(source, `<a href="${home}">Tiny Gamepad</a>`);
 // The old address sends its visitors to the new one, with the scores saved in their browser.
@@ -36,7 +42,7 @@ await writeFile('flight-sim.html', page.replace('/*BUNDLE*/', () => js).replace(
 await rm('web', { recursive: true, force: true });
 await cp('src/site', 'web', { recursive: true });
 await rm('web/home.js');
-await cp('src/web', 'web/clearfield-flight', { recursive: true });
+await mkdir('web/clearfield-flight');
 
 const sources = await Promise.all((await readdir('src')).filter((f) => f.endsWith('.js')).map((f) => readFile(`src/${f}`, 'utf8')));
 const used = new Set(['Vector3', 'Quaternion', 'Euler', ...sources.flatMap((t) => [...t.matchAll(/\bTHREE\.(\w+)/g)].map((m) => m[1]))]);
@@ -63,7 +69,8 @@ const hidden = obfuscator.obfuscate(game, {
 await writeFile('web/clearfield-flight/game.js', hidden);
 
 const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-const head = `${forward}<link rel="icon" href="icon.svg" type="image/svg+xml">${open ? '' : '\n<meta name="robots" content="noindex, nofollow">'}`;
+// Every page shows the studio's logo in the browser tab.
+const head = `${forward}<link rel="icon" href="/icon.svg" type="image/svg+xml">${open ? '' : '\n<meta name="robots" content="noindex, nofollow">'}`;
 await writeFile('web/clearfield-flight/index.html', page
   .replace('<!--WEB-->', () => head + tracker)
   .replace('<script>/*BUNDLE*/</script>', '<script type="module" src="game.js"></script>')
@@ -71,7 +78,9 @@ await writeFile('web/clearfield-flight/index.html', page
   .replace(/^\/\/ .*\n/gm, ''));
 const front = await bundle({ entryPoints: ['src/site/home.js'], format: 'iife' });
 await writeFile('web/index.html', fill(await readFile('src/site/index.html', 'utf8'), '')
-  .replace('<!--WEB-->', () => head)
+  .replace('<!--IG-->', account ? `<a class="insta" href="https://www.instagram.com/${account}/" target="_blank" rel="noopener" aria-label="Follow @${account} on Instagram">${camera}</a>` : '')
+  .replace('<!--MAIL-->', talk)
+  .replace('<!--WEB-->', () => head + tracker)
   .replace(/<!--WORD:(.+?)-->/g, (_, words) => lettering(words).replace('<svg ', /[gpy]/.test(words) ? '<svg class="deep" ' : '<svg '))
   .replace('/*HOME*/', () => front));
 if (open) {
