@@ -1,0 +1,131 @@
+// The daily challenge leaderboard: a Cloudflare Worker with a D1 database bound as DB.
+// It keeps a nickname, a country and the best landing of each day, and nothing that says who someone is.
+const ORIGINS = ['https://clearfield-flight.netlify.app', 'https://tinygamepad.com', 'https://www.tinygamepad.com', 'http://localhost:8124'];
+const TOP = 50, KEEP_DAYS = 30, FPM = 196.85;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const dayOf = (ms) => Math.floor(ms / 864e5);
+
+// The same sum as scoreLanding() in src/physics.js. The game's own figure is never trusted.
+export function scoreOf(l) {
+  let score = 100;
+  score -= clamp((l.sink * FPM - 150) / 9, 0, 50);
+  score -= clamp((l.fromAim - 200) / 25, 0, 20);
+  score -= clamp((Math.abs(l.x) - 3) * 1.2, 0, 20);
+  if (!l.stopped) score -= 20;
+  return Math.round(clamp(score, 0, 100));
+}
+
+// Only landings the game's physics allows.
+export function possible(l) {
+  const within = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
+  return !!l && within(l.sink, 0.02, 7.5) && within(l.fromAim, 0, 5000) && within(l.x, -60, 60) && within(l.speed, 35, 120) && typeof l.stopped === 'boolean';
+}
+
+// Order on the board, lowest first: score, then softer touchdown, then nearer the aiming point.
+export const placeOf = (score, l) => (100 - score) * 1e7 + Math.min(9999, Math.round(l.sink * FPM)) * 1e3 + Math.min(999, Math.round(l.fromAim));
+
+const BLOCKED = ['fuck', 'fuk', 'bullshit', 'bitch', 'cunt', 'nigg', 'fagg', 'porno', 'pornh', 'pornst', 'pussy', 'penis', 'vagina', 'whore', 'slut', 'hitler', 'kkk', 'terrorist', 'asshole', 'bastard', 'dickhead', 'cocksuck',
+  'chutiy', 'chutia', 'madarch', 'behench', 'bhench', 'bhosd', 'bhosad', 'gaand', 'harami', 'kutiya', 'bhadw', 'jhant',
+  'चूति', 'मादरच', 'बहनच', 'भोसड', 'गांड', 'गाँड', 'लंड', 'लौड', 'रंडी', 'हराम', 'tinygamepad'];
+// Blocked only as a word of their own, because real names contain them: Harshit, Kshitij, Aparna, Nazia, Lundgren.
+const WHOLE = ['shit', 'shitt', 'shitty', 'sex', 'sexy', 'dick', 'cock', 'anal', 'mc', 'bc', 'ass', 'lund', 'loda', 'lauda', 'lawda', 'randi', 'gandu', 'rape', 'rapist', 'porn', 'nazi', 'tatti', 'admin', 'moderator'];
+
+// A tidy nickname, or null when it cannot be shown to everyone.
+export function cleanName(raw) {
+  if (typeof raw !== 'string') return null;
+  const name = raw.normalize('NFKC').replace(/\s+/g, ' ').trim();
+  if ([...name].length < 2 || [...name].length > 16 || !/^[\p{L}\p{M}\p{N} _'-]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name)) return null;
+  // At most two accent marks on a letter, so a name cannot spill over its neighbours.
+  if (/\p{M}{4,}/u.test(name)) return null;
+  const plain = name.toLowerCase().replace(/[013457]/g, (c) => ({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' })[c]);
+  const words = plain.split(/[ _'-]+/).filter(Boolean), joined = words.join('');
+  // Spaced-out letters, as in "s h i t", are read together.
+  const whole = words.every((w) => [...w].length === 1) ? [joined] : words;
+  if (whole.some((w) => WHOLE.includes(w)) || BLOCKED.some((b) => joined.includes(b)) || /f+u+c+k/.test(joined)) return null;
+  // Long runs of digits are phone numbers more often than names.
+  if (/\d{7,}/.test(joined.replace(/[a-z]/g, '')) || /\d{7,}/.test(name.replace(/[ _'-]/g, ''))) return null;
+  return name;
+}
+
+const hash = async (id) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id)))].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+// The board is read far more often than it changes, so each server keeps it for a few seconds.
+const kept = new Map(), HOLD = 10e3;
+async function board(db, day, now) {
+  const old = kept.get(day);
+  if (old && now - old.now < HOLD && now >= old.now) return old.value;
+  const { results } = await db.prepare('SELECT name, country, score, sink FROM scores WHERE day = ? AND hidden = 0 ORDER BY place, at LIMIT ?').bind(day, TOP).all();
+  kept.clear();
+  kept.set(day, { now, value: results });
+  return results;
+}
+
+async function standing(db, day, player) {
+  const mine = await db.prepare('SELECT name, country, score, sink, place, at, hidden FROM scores WHERE day = ? AND player = ?').bind(day, player).first();
+  if (!mine) return null;
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM scores WHERE day = ?1 AND hidden = 0 AND (place < ?2 OR (place = ?2 AND at < ?3))').bind(day, mine.place, mine.at).first();
+  return { rank: n + 1, name: mine.name, country: mine.country, score: mine.score, sink: mine.sink };
+}
+
+// Slows down anyone who sends without pause. Kept in memory only.
+const recent = new Map();
+function tooFast(who, now, most = 20) {
+  if (recent.size > 5000) recent.clear();
+  const r = recent.get(who);
+  if (!r || now - r.from > 60e3) { recent.set(who, { from: now, n: 1 }); return false; }
+  return ++r.n > most;
+}
+
+export async function handle(request, env, now = Date.now()) {
+  const url = new URL(request.url), origin = request.headers.get('Origin'), known = ORIGINS.includes(origin);
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: {
+    'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin', ...(known && { 'Access-Control-Allow-Origin': origin }) } });
+  const today = dayOf(now), db = env.DB;
+
+  if (request.method === 'GET' && url.pathname === '/board') {
+    const day = url.searchParams.get('day') === 'yesterday' ? today - 1 : today;
+    const here = request.cf?.country;
+    return reply({ day, top: await board(db, day, now), here: /^[A-Z]{2}$/.test(here ?? '') && here !== 'XX' ? here : null });
+  }
+  if (request.method !== 'POST') return reply({ error: 'not found' }, 404);
+  if (!known) return reply({ error: 'not allowed' }, 403);
+  if (tooFast(request.headers.get('CF-Connecting-IP') ?? '', now, 40)) return reply({ error: 'slow down' }, 429);
+  const text = await request.text();
+  let b;
+  try { b = text.length < 2000 && JSON.parse(text); } catch { b = null; }
+  if (!b || typeof b.id !== 'string' || !/^[0-9a-f]{32}$/.test(b.id)) return reply({ error: 'bad request' }, 400);
+  const player = await hash(b.id);
+
+  if (url.pathname === '/me') return reply({ me: await standing(db, b.day === today - 1 ? today - 1 : today, player) });
+  if (url.pathname === '/delete') {
+    await db.prepare('DELETE FROM scores WHERE player = ?').bind(player).run();
+    kept.clear();
+    return reply({ deleted: true });
+  }
+  if (url.pathname !== '/score') return reply({ error: 'not found' }, 404);
+
+  // A flight that began just before midnight may still count for its own day.
+  const day = b.day === today || (b.day === today - 1 && now % 864e5 < 30 * 60e3) ? b.day : null;
+  if (day === null) return reply({ error: 'day over' }, 409);
+  const name = cleanName(b.name);
+  if (!name) return reply({ error: 'name' }, 422);
+  if (!/^[A-Z]{2}$/.test(b.country ?? '')) return reply({ error: 'country' }, 422);
+  if (!possible(b.landing)) return reply({ error: 'landing' }, 422);
+  const score = scoreOf(b.landing), place = placeOf(score, b.landing), sink = Math.round(b.landing.sink * FPM);
+  // Keeps the better landing; the name and country always follow the latest choice.
+  await db.prepare(`INSERT INTO scores (day, player, name, country, score, sink, place, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (day, player) DO UPDATE SET name = excluded.name, country = excluded.country, score = CASE WHEN excluded.place < place THEN excluded.score ELSE score END, sink = CASE WHEN excluded.place < place THEN excluded.sink ELSE sink END, at = CASE WHEN excluded.place < place THEN excluded.at ELSE at END, place = MIN(excluded.place, place)`).bind(day, player, name, b.country, score, sink, place, now).run();
+  kept.clear();
+  // Old days are cleared now and then, along with a new score.
+  if (Math.random() < 0.02) await db.prepare('DELETE FROM scores WHERE day < ?').bind(today - KEEP_DAYS).run();
+  return reply({ me: await standing(db, day, player), top: await board(db, day, now) });
+}
+
+export default {
+  async fetch(request, env) {
+    try { return await handle(request, env); } catch (e) {
+      console.error(e);
+      const origin = request.headers.get('Origin');
+      return new Response('{"error":"busy"}', { status: 503, headers: { 'Content-Type': 'application/json', ...(ORIGINS.includes(origin) && { 'Access-Control-Allow-Origin': origin }) } });
+    }
+  },
+};

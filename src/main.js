@@ -6,10 +6,11 @@ import { TIMES, WEATHER, night } from './conditions.js';
 import { TYPES, LIVERIES } from './fleet.js';
 import { Route } from './route.js';
 import { Autopilot } from './autopilot.js';
+import { advise } from './coach.js';
 import { Pathway } from './pathway.js';
 import { AirportIndex } from './geo.js';
 import airportRows from './data/airports.json';
-import { Aircraft, KT, FT, FPM, DEG } from './physics.js';
+import { Aircraft, KT, FT, FPM, DEG, scoreLanding } from './physics.js';
 import { Hud, flapName } from './hud.js';
 import { Sound } from './audio.js';
 import { Taxi } from './taxi.js';
@@ -18,7 +19,8 @@ import { Feedback } from './feedback.js';
 import { Sky, ROOM, AROUND } from './sky.js';
 import { challenge, dayOf, record, standing } from './daily.js';
 import { drawCard, cardText, SITE } from './card.js';
-import { load, save } from './store.js';
+import { load, save, arriving } from './store.js';
+import { Board } from './board.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
 import { Shake } from './shake.js';
@@ -64,6 +66,11 @@ const sound = new Sound();
 const bob = new Shake();
 const ptu = new Ptu();
 const sky = new Sky();
+const fromOldLink = location.hash.startsWith('#from=');
+if (fromOldLink) {
+  for (const [key, value] of Object.entries(arriving(location.hash))) if (load(key, null) === null) save(key, value);
+  history.replaceState(null, '', location.pathname);
+}
 const crew = new Crew($('caption'), sound);
 const cockpit = new Cockpit($('pfd'), $('map'));
 cockpit.group.visible = false;
@@ -120,7 +127,8 @@ function show(id) {
   for (const s of ['menu', 'loading', 'pause', 'result']) $(s).hidden = s !== id;
   $('hud').hidden = id === 'menu' || id === 'loading';
   $('credit').hidden = !(world.scenery instanceof RealScenery);
-  if (id) $(id).querySelector('input, button')?.focus({ preventScroll: true });
+  board.close();
+  if (id) $(id).querySelector(id === 'result' ? '[data-again]' : 'input, button')?.focus({ preventScroll: true });
   else document.activeElement?.blur();
 }
 
@@ -376,6 +384,7 @@ function start() {
   sky.start({ route, approach: mode === 'approach', skilled: load('landings', 0) > 0, pr: craft.env.pr });
   applyConditions();
   track('flight-started');
+  if (daily) track('daily-challenge');
   crew.set({ line: LIVERIES[choice.livery].name, city: route ? city(route.to) : '', here: '' });
   const here = home(), type = TYPES[choice.type], gate = mode !== 'approach' && choice.begin === 'gate';
   if (here) {
@@ -478,6 +487,12 @@ function targetRate() {
     // Slower for the last metres, where the flare needs care.
     base = taxi?.phase === 'gate' ? 1 : craft.onGround ? 1.7 : 1 + 1.3 * Math.min(1, Math.max(0, (craft.agl - 30) / 70));
     if (pilot.on) base = Math.max(base, Math.min(4, warpLimit()));
+    else if (!craft.onGround && craft.hasFlown) {
+      // Normal speed for the last kilometre to the runway, and above it.
+      const g = craft.approachGuide();
+      if (craft.env.runwayAt(craft.pos.x, craft.pos.z)) base = 1;
+      else if (g && Math.abs(g.lateral) < 8) base = Math.min(base, 1 + 1.3 * Math.min(1, Math.max(0, (g.dist - 1100) / 700)));
+    }
   }
   return Math.max(base, Math.min(warp, warpLimit()));
 }
@@ -615,7 +630,19 @@ function endDaily() {
   dress();
   showDaily();
 }
+// A note above the menu, shown until the player closes it.
+function showNews(key, text) {
+  if (load(key, false)) return;
+  $('news').querySelector('span').textContent = text;
+  $('news').hidden = false;
+  $('news').querySelector('button').onclick = () => { $('news').hidden = true; save(key, true); };
+}
+const board = new Board(BOARD, () => challenge(dayOf()), (rank) => {
+  if (!trip?.words) return;
+  trip.card = cardText({ ...trip.words, rank });
+});
 function showDaily() {
+  board.strip();
   const c = challenge(dayOf()), { best, streak } = standing(load('daily', null), c.day);
   $('dName').textContent = c.name;
   $('dLevel').textContent = c.level;
@@ -628,30 +655,34 @@ function finish() {
   state = 'result';
   pilot.release();
   warp = 1;
-  const crash = craft.crashed;
+  const crash = craft.crashed, last = trip.landing ?? craft.landed;
+  // The daily challenge is the landing alone, scored the same way for everyone on the leaderboard.
+  const sum = crash ? null : daily && trip.landing ? scoreLanding(trip.landing) : trip.journey.total();
   if (crash) crew.hush();
   if (crash) track('crashed', { reason: crash.split(':')[0] });
   if (crash) {
     $('rTitle').textContent = 'Crashed';
     $('rText').textContent = `${crash}.`;
   } else {
-    const l = trip.landing ?? craft.landed, all = trip.journey.total(), arrived = route && l.name?.startsWith(`${route.to[0]} `);
+    const l = last, all = sum, arrived = route && l.name?.startsWith(`${route.to[0]} `);
     $('rTitle').textContent = all ? `${all.grade}: ${all.score}/100` : 'Flight finished';
     $('rText').textContent = route && l.runway && !arrived ? `You landed at ${l.name}, not at ${city(route.to)}.`
       : !l.runway ? 'You touched down off the runway.'
       : taxi?.arrival ? `${arrived ? `Welcome to ${city(route.to)}. ` : ''}Parked with the engines off.`
       : 'Down safely.';
   }
-  const done = trip.landing ?? craft.landed, sum = crash ? null : trip.journey.total(), land = done?.name ? index.find(done.name.split(' ')[0]) : null;
+  const done = last, land = done?.name ? index.find(done.name.split(' ')[0]) : null;
   // No picture of a crash: the aircraft wear the colours of real airlines.
   $('share').hidden = !!crash;
   if (!crash) trip.photo ??= takePhoto();
-  if (!crash) trip.card = cardText({
+  if (!crash) trip.words = {
     score: sum?.score, grade: sum?.grade, daily: !!daily,
     place: route ? `${city(route.from)} to ${city(route.to)}` : land ? `Landed at ${city(land)}` : '',
     line: `${LIVERIES[choice.livery].name}, ${TYPES[choice.type].name}`,
     extra: trip.storm && trip.journey.bonus ? 'Flew through a thunderstorm' : choice.weather === 'storm' ? 'In a thunderstorm' : done ? `Touchdown ${Math.round(done.sink * FPM)} ft/min` : '',
-  });
+  };
+  if (!crash) trip.card = cardText(trip.words);
+  board.reset();
   if (daily && sum && done?.runway) { const r = record(load('daily', null), daily.day, sum.score); save('daily', r); $('rText').textContent += ` Daily challenge: best today ${r.best}/100${r.streak > 1 ? `, ${r.streak} days in a row` : ''}.`; }
   const rows = trip.journey.rows().map((r) => [r.name, r.skipped ? 'Skipped' : `${r.score}/100`, r.note]), l = trip.landing ?? craft.landed;
   if (!crash && l) rows.push(['Touchdown', `${Math.round(l.sink * FPM)} ft/min, ${Math.round(l.speed * KT)} kt`, '']);
@@ -663,6 +694,7 @@ function finish() {
     return [dt, dd];
   }));
   show('result');
+  if (daily && sum && done?.runway) board.landed(done, sum.score, daily.day);
 }
 
 const actions = {
@@ -703,6 +735,11 @@ addEventListener('blur', () => { keys.clear(); setPaused(true); });
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), { once: true, capture: true });
 addEventListener('click', () => { if (sound.ctx?.state !== 'running') sound.start(); crew.unlock(); }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) crew.open = false; });
+// Counts visits to our Instagram page, and which link was used. A middle click opens it too.
+for (const type of ['click', 'auxclick']) document.addEventListener(type, (e) => {
+  const link = e.button < 2 && e.target.closest?.('a[href*="instagram.com"]');
+  if (link) track('instagram-clicked', { from: link.closest('#insta') ? 'menu' : link.closest('#feedback') ? 'feedback' : 'after flight' });
+});
 new Feedback($('feedback'), () => ({ device: !touch.on ? 'computer' : Math.min(innerWidth, innerHeight) < 600 ? 'phone' : 'tablet' }));
 let music = true;
 try { music = localStorage.getItem('music') !== 'off'; } catch { /* Storage may be blocked. */ }
@@ -768,6 +805,7 @@ dress();
 applyConditions();
 refreshMenu();
 showDaily();
+showNews('news-moved', `We got our new home: tinygamepad.com, our official website ❤️${fromOldLink ? ' Your scores came with you.' : ''}`);
 
 // One finger or the mouse looks around, two fingers zoom.
 const fingers = new Map();
@@ -913,17 +951,6 @@ function announce() {
       crew.cabin('arrived');
     });
   }
-}
-
-// Lowers a forgotten landing gear, once per flight, while there is still time for it to lock.
-function gearHelp() {
-  const a = craft;
-  if (trip.gearHelp || a.gearDown || a.onGround || !a.hasFlown || a.agl > 230 || a.vel.y > -1) return;
-  const g = a.approachGuide();
-  if (!g || g.dist > 6000 || Math.abs(g.lateral) > 8) return;
-  trip.gearHelp = true;
-  a.toggleGear();
-  say('Your co-pilot has lowered the landing gear', 4);
 }
 
 // Other aircraft and the player's clearance.
@@ -1081,6 +1108,35 @@ function taxiHint() {
   return `Follow the green line. ${taxi.arrival ? `Parking in ${metres(taxi.path.length - taxi.s)}` : `Runway in ${metres(taxi.toHold)}`}`;
 }
 
+const levelText = (right) => (right ? by('Level the wings: tap →', 'Level the wings: stick right a little') : by('Level the wings: tap ←', 'Level the wings: stick left a little'));
+
+// Keeps "hold it" up for a moment, so the words do not flicker. Other advice goes as soon as it is followed.
+let lastTip = null;
+function adviseSteadily(a, g) {
+  const tip = advise(a, g, trip.coach ??= {}), old = lastTip;
+  if (tip && old && old.trip === trip && time < old.until && tip.do !== old.tip.do && !tip.urgent && old.tip.do === 'hold') return old.tip;
+  if (tip && (!old || old.trip !== trip || old.tip.do !== tip.do || time >= old.until)) lastTip = { tip, trip, until: time + 0.8 };
+  return tip;
+}
+
+function tipText(tip) {
+  const pct = `${Math.round((tip.thrust ?? 0) * 100)}%`, off = tip.less !== undefined;
+  const power = tip.less ? by(`hold S to ${pct} thrust`, `lever down to ${pct}`) : by(`hold W to ${pct} thrust`, `lever up to ${pct}`);
+  const also = off ? `, ${power}` : '';
+  switch (tip.do) {
+    case 'again': return by('Too high to land here. Press R to try again', 'Too high to land here. Pause, then Restart');
+    case 'gear': return by('Press G to lower the landing gear', 'Tap Gear to lower the landing gear');
+    case 'slow': return by('Too fast for flaps: hold S to 0% thrust', 'Too fast for flaps: lever down to 0%');
+    case 'flaps': return by(`Press F for full flaps, now ${flapName(craft.flaps)}`, `Tap Flaps + for full flaps, now ${flapName(craft.flaps)}`);
+    case 'level': return levelText(tip.right);
+    case 'turn': return tip.right ? by('Runway is to the right: tap →', 'Runway is to the right: stick right a little') : by('Runway is to the left: tap ←', 'Runway is to the left: stick left a little');
+    case 'up': return by('Raise the nose: tap ↓', 'Raise the nose: stick down a little') + also;
+    case 'down': return by('Lower the nose: tap ↑', 'Lower the nose: stick up a little') + also;
+    case 'thrust': return power[0].toUpperCase() + power.slice(1);
+    default: return `${tip.back ? 'Coming back to the path' : 'On the path'}. Hold it${tip.final ? `, keep ${pct} thrust` : ''}`;
+  }
+}
+
 function hint() {
   const a = craft, kt = a.ias * KT, g = a.approachGuide(), { vr, vref } = a.type;
   if (a.stallWarn) return ['STALL: nose down, add power', true];
@@ -1113,18 +1169,15 @@ function hint() {
     if (Math.abs(off) > 90) return [`${off > 0 ? 'Climb' : 'Descend'} ${Math.round(Math.abs(off) * FT / 50) * 50} ft to the path`, false];
     return [at.s < 14000 ? by('Fly through the gates, or press Z for autopilot', 'Fly through the gates, or tap Autopilot') : '', false];
   }
-  if (a.hasFlown && a.agl < 22 && a.vel.y < 0 && (g?.dist < 700 || a.env.runwayAt(a.pos.x, a.pos.z))) {
-    return [a.throttle > 0.05 ? by('Pull up gently now: hold ↓, and S for idle', 'Pull up gently now: stick down a little, lever to the bottom') : by('Pull up gently: tap ↓', 'Pull up gently: stick down a little'), false];
+  if (a.hasFlown && a.agl < 22 && (a.env.runwayAt(a.pos.x, a.pos.z) || (g?.dist < 700 && Math.abs(g.lateral) < 8))) {
+    if (Math.abs(a.bank) > 6 * DEG) return [levelText(a.bank < 0), false];
+    if (a.vel.y > 0.3 && a.agl > 3) return [by('Floating up: tap ↑ once', 'Floating up: stick up a little'), false];
+    if (a.throttle > 0.05) return [a.vel.y < -2.4 ? by('Pull up gently: tap ↓, and hold S for 0% thrust', 'Pull up gently: stick down a little, lever to 0%') : by('Hold S for 0% thrust', 'Lever to 0% thrust'), false];
+    return [a.vel.y < -2.4 ? by('Pull up gently: tap ↓', 'Pull up gently: stick down a little') : 'Good. Hold it there', false];
   }
-  if (g && Math.abs(g.lateral) < 8 && a.vel.y < 1.5 && landing) {
-    if (!a.gearDown) return [by('Press G to lower the gear', 'Tap Gear to lower the gear'), false];
-    if (a.flaps < 3 && kt < 200) return [by('Press F for full flaps', 'Tap Flaps + for full flaps'), false];
-    if (Math.abs(g.lateral) > 1) return [g.lateral > 0 ? 'Runway is to the left' : 'Runway is to the right', false];
-    if (g.vertical > 0.5) return ['Too high: lower the nose, reduce power', false];
-    if (g.vertical < -0.5) return ['Too low: raise the nose, add power', false];
-    if (kt > vref + 17) return [`Too fast: reduce throttle, aim for ${vref} kt`, false];
-    if (kt < vref - 10) return [`Too slow: add throttle, aim for ${vref} kt`, false];
-    return [`On glide path. Hold ${vref} kt`, false];
+  if (g && Math.abs(g.lateral) < 8 && landing && a.hasFlown && (a.vel.y < 1.5 || (trip.coach && g.dist < 6000))) {
+    const tip = adviseSteadily(a, g);
+    if (tip) return [tipText(tip), !!tip.urgent];
   }
   if (a.gearDown && a.agl > 25 && a.vel.y > 1) return [by('Press G to raise the gear', 'Tap Gear to raise the gear'), false];
   if (a.flaps > 0 && kt > 180 && a.vel.y > 1) return [by('Press V to raise the flaps', 'Tap Flaps − to raise the flaps'), false];
@@ -1246,7 +1299,6 @@ function tick(dt) {
     if (held) acc = 0; else acc += dt * rate;
     judge(dt * rate);
     announce();
-    gearHelp();
     skyStep(held ? 0 : dt * rate);
     // Looking for a free path costs a little time, so only once a second.
     if (time > (trip.look ?? 0)) { trip.look = time + 1; trip.canAround = !!wayAround(); }

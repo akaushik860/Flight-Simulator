@@ -1,14 +1,15 @@
 // The picture players share after a flight: the aircraft, the score and where to play.
-export const SITE = 'clearfield-flight.netlify.app';
+export const SITE = 'tinygamepad.com/clearfield-flight';
 const W = 1080, H = 1350, PHOTO = 850, FONT = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
 
 // Words on the card, and the message sent with it.
-export function cardText({ score, grade, place, line, extra, daily }) {
+export function cardText({ score, grade, place, line, extra, daily, rank }) {
   return {
     title: grade ?? 'Safe landing',
     score: score === null || score === undefined ? '' : `${score}`,
     place, line, extra,
-    badge: daily ? 'Daily challenge' : '',
+    badge: !daily ? '' : rank <= 3 ? `${['1st', '2nd', '3rd'][rank - 1]} in the world today` : 'Daily challenge',
+    metal: rank <= 3 ? ['#ffd23c', '#cfd8de', '#e39a5f'][rank - 1] : '',
     message: `I ${score ? `scored ${score}/100` : 'landed safely'}${place ? ` ${place.startsWith('Landed') ? place.replace('Landed', 'landing') : `flying ${place}`}` : ''} in Clearfield Flight. Can you beat me?`,
   };
 }
@@ -34,7 +35,7 @@ export function drawCard(photo, t) {
   if (t.badge) {
     g.font = `700 34px ${FONT}`;
     const w = g.measureText(t.badge).width + 56;
-    g.fillStyle = '#ffd23c'; g.beginPath(); g.roundRect(60, 60, w, 68, 10); g.fill();
+    g.fillStyle = t.metal || '#ffd23c'; g.beginPath(); g.roundRect(60, 60, w, 68, 10); g.fill();
     text(t.badge, 88, 106, 34, 700, '#17130a');
   }
   const wide = t.score ? W - 420 : W - 120;

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tiny Gamepad</title>
+<meta name="description" content="Tiny games you can play free in your browser. Nothing to install.">
+<meta name="theme-color" content="#ffc629">
+<!--WEB-->
+<style>
+:root { --sun: #ffc629; --ink: #211a3a; --soft: #c9c3dc; --button: #ff4f5e; }
+* { box-sizing: border-box; }
+html { background: var(--sun); }
+body { margin: 0; color: var(--ink); font: 18px/1.5 "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif; }
+main { max-width: 1160px; margin: 0 auto; padding: 28px max(40px, env(safe-area-inset-right)) 48px max(40px, env(safe-area-inset-left)); }
+svg { display: block; }
+h1, h2, p { margin: 0; }
+a:focus-visible, #buddy:focus-visible { outline: 4px solid var(--ink); outline-offset: 4px; border-radius: 8px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand svg { width: 190px; height: auto; }
+
+.hero { display: grid; grid-template-columns: 1fr 38%; align-items: end; }
+.hero > div { padding: 36px 0 34px; }
+h1 svg { height: clamp(50px, 8.600vw, 104px); width: auto; }
+h1 svg.deep { height: calc(clamp(50px, 8.600vw, 104px) * 1.258); }
+h1 svg + svg { margin-top: 14px; }
+.hero p { margin-top: 26px; font-size: 22px; line-height: 1.4; font-weight: 500; }
+
+#buddy { width: min(100%, 330px); justify-self: center; margin-bottom: -13px; padding: 0; border: 0; background: none; cursor: pointer; position: relative; z-index: 1; -webkit-tap-highlight-color: transparent; }
+#buddy svg { width: 100%; height: auto; overflow: visible; }
+#face { transition: transform .12s ease-out; }
+.eye { transform-box: fill-box; transform-origin: center; animation: blink 5.200s infinite; }
+#buddy.hop #body { animation: hop .5s cubic-bezier(.3, .6, .4, 1); }
+#body { transform-origin: 50% 100%; transform-box: fill-box; }
+@keyframes blink { 0%, 95%, 100% { transform: none; } 97.500% { transform: scaleY(.12); } }
+@keyframes hop { 0% { transform: none; } 20% { transform: scale(1.050, .9); } 55% { transform: translateY(-26px) scale(.98, 1.040); } 85% { transform: scale(1.030, .950); } 100% { transform: none; } }
+
+.game { display: grid; grid-template-columns: 1.450fr 1fr; background: var(--ink); color: #fff; border-radius: 22px; overflow: hidden; text-decoration: none; }
+.game img { display: block; width: 100%; height: 100%; min-height: 350px; object-fit: cover; }
+.about { padding: 30px 40px; align-self: center; }
+h2 { font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em; }
+.about p { margin-top: 12px; color: var(--soft); }
+#today { padding: 14px 0 0; border-top: 1px solid #473f66; margin-top: 22px; } #today b { display: block; color: #fff; font-weight: 600; }
+.play { display: inline-flex; align-items: center; gap: 10px; margin-top: 26px; padding: 13px 30px 13px 26px; border-radius: 99px; background: var(--sun); color: var(--ink); font-size: 20px; font-weight: 700; transition: transform .12s; }
+.game:hover .play { background: #ffd65e; } .game:active .play { transform: scale(.96); }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.top a { display: flex; align-items: center; gap: 8px; padding: 8px 0; color: inherit; font-size: 16px; font-weight: 600; text-decoration: none; white-space: nowrap; } .top a:hover { text-decoration: underline; text-underline-offset: 4px; } .top a svg { width: 27px; height: 18px; border-radius: 3px; }
+#mission { display: grid; grid-template-columns: 1fr 1.150fr; gap: 64px; padding: 92px 0 84px; scroll-margin-top: 0; }
+.dream { display: flex; flex-direction: column; justify-content: space-between; gap: 36px; }
+#mission h2 { font-size: clamp(44px, 5.600vw, 68px); line-height: 1.040; letter-spacing: -.02em; } #mission h2 span { display: block; }
+.dream svg { width: min(100%, 350px); height: auto; overflow: visible; }
+.wave { transform-origin: 94px 5px; animation: wave 3s ease-in-out infinite; } @keyframes wave { 50% { transform: skewY(5deg); } }
+.story { max-width: 34em; } .story p + p { margin-top: 18px; } .story .loud { font-size: 25px; line-height: 1.3; font-weight: 700; } .story p + .loud, .story .loud + p { margin-top: 24px; }
+.heart { display: inline-block; width: 21px; height: 19px; vertical-align: -3px; }
+
+.next { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: 20px; padding: 24px 40px; border: 3px dashed #211a3a66; border-radius: 22px; }
+.next p { font-size: 20px; font-weight: 600; }
+.button { flex: none; padding: 12px 24px; border-radius: 99px; background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; } .button:hover { background: #3a3060; }
+
+@media (max-width: 900px) { #mission { grid-template-columns: 1fr; gap: 36px; padding: 64px 0 60px; } .dream { flex-direction: row; align-items: flex-end; } .dream svg { width: 34%; } }
+@media (max-width: 760px) { main { padding: 20px max(20px, env(safe-area-inset-right)) 28px max(20px, env(safe-area-inset-left)); } .about { padding: 24px; } h2 { font-size: 29px; } .hero p { font-size: 19px; } .game img { min-height: 300px; } }
+@media (max-width: 560px) {
+  body { font-size: 17px; }
+  main { padding: 18px max(16px, env(safe-area-inset-right)) 28px max(16px, env(safe-area-inset-left)); }
+  .brand svg { width: 156px; }
+  .hero { display: block; position: relative; }
+  .hero > div { padding: 24px 0 26px; }
+  h1 svg { height: 14.500vw; } h1 svg.deep { height: calc(14.500vw * 1.258); } h1 svg + svg { margin-top: 6px; }
+  .hero p { margin-top: 16px; font-size: 18px; width: 52%; }
+  #buddy { position: absolute; right: 10px; bottom: -6px; width: 37vw; margin: 0; }
+  .game { grid-template-columns: 1fr; border-radius: 18px; position: relative; }
+  .game img { min-height: 0; aspect-ratio: 9 / 5; }
+  .about { padding: 22px 20px 24px; } h2 { font-size: 29px; }
+  /* Over the picture, so a phone shows it without scrolling. */
+  .play { position: absolute; right: 14px; top: calc((100vw - 32px) * 5 / 9 - 14px); translate: 0 -100%; margin: 0; }
+  .top a { font-size: 14.500px; } .top a svg { width: 24px; height: 16px; }
+  .dream { display: block; } .dream svg { margin-top: 22px; }
+  #mission { display: block; padding: 52px 0 48px; } #mission h2 { font-size: 12.200vw; } .dream { margin-bottom: 30px; } .dream svg { width: 56vw; } .story .loud { font-size: 22px; }
+  .next { flex-direction: column; align-items: stretch; gap: 14px; padding: 20px; margin-top: 14px; text-align: center; border-radius: 18px; } .next p { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="top"><div class="brand" role="img" aria-label="Tiny Gamepad"><!--WORD:tiny gamepad--></div>
+    <!-- The flag is drawn because Windows has no flag emoji. -->
+    <a href="#mission">Made in India <svg viewBox="0 0 30 20" aria-hidden="true"><path fill="#ff9933" d="M0 0h30v7H0z"/><path fill="#fff" d="M0 6.7h30v6.6H0z"/><path fill="#138808" d="M0 13.3h30V20H0z"/><circle cx="15" cy="10" r="2.5" fill="none" stroke="#000080" stroke-width=".7"/><path stroke="#000080" stroke-width=".35" d="M12.5 10h5M15 7.5v5M13.2 8.2l3.6 3.6M16.8 8.2l-3.6 3.6"/></svg></a></header>
+  <section class="hero">
+    <div>
+      <h1 aria-label="Got five minutes?"><!--WORD:got five--><!--WORD:minutes?--></h1>
+      <p>Play a tiny game. Free, in your browser, nothing to install.</p>
+    </div>
+    <button id="buddy" type="button" aria-label="Make the gamepad hop">
+      <svg viewBox="0 20 100 77" aria-hidden="true"><g id="body">
+        <path d="M37 62V93H31M63 62V93H69" fill="none" stroke="#211a3a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M31 29H69C83 29 90 40 93 57C96 73 88 80 80 75C74 71 73 65 65 65H35C27 65 26 71 20 75C12 80 4 73 7 57C10 40 17 29 31 29Z" fill="#211a3a"/>
+        <g id="face"><path class="eye" d="M31 37V52M23.500 44.500H38.500" stroke="#fff" stroke-width="6.500" stroke-linecap="round"/><circle class="eye" cx="69" cy="44.500" r="8" fill="#ff4f5e"/><path d="M44 51.500a6.700 6.700 0 0 0 12.600 0" fill="none" stroke="#fff" stroke-width="4.200" stroke-linecap="round"/></g>
+      </g></svg>
+    </button>
+  </section>
+  <a class="game" href="clearfield-flight/">
+    <img src="flight.jpg" alt="An airliner on the runway at sunset" width="832" height="520">
+    <div class="about">
+      <h2>Clearfield Flight</h2>
+      <p>Fly an airliner through storms and land it at real airports. Works on phone and computer.</p>
+      <p id="today" hidden>Today's challenge<b></b></p>
+      <span class="play"><svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path d="M2.500 2.500v13l11-6.500z" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>Play</span>
+    </div>
+  </a>
+  <section id="mission" aria-labelledby="dream">
+    <div class="dream">
+      <h2 id="dream" lang="hi-Latn">Chhota gamepad. <span>Bada sapna.</span></h2>
+      <svg viewBox="0 -14 132 111" aria-hidden="true">
+        <path d="M37 62V93H31M63 62V93H69" fill="none" stroke="#211a3a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M92 66V-8" stroke="#211a3a" stroke-width="4" stroke-linecap="round"/>
+        <g class="wave"><path d="M94-7q9-5 18 0t18 0v8q-9 5-18 0t-18 0z" fill="#ff9933"/><path d="M94 1q9-5 18 0t18 0v8q-9 5-18 0t-18 0z" fill="#fff"/><path d="M94 9q9-5 18 0t18 0v8q-9 5-18 0t-18 0z" fill="#138808"/><circle cx="112" cy="5" r="3" fill="none" stroke="#000080" stroke-width="1"/><circle cx="112" cy="5" r=".9" fill="#000080"/></g>
+        <path d="M31 29H69C83 29 90 40 93 57C96 73 88 80 80 75C74 71 73 65 65 65H35C27 65 26 71 20 75C12 80 4 73 7 57C10 40 17 29 31 29Z" fill="#211a3a"/>
+        <path class="eye" d="M31 37V52M23.500 44.500H38.500" stroke="#fff" stroke-width="6.500" stroke-linecap="round"/><circle class="eye" cx="69" cy="44.500" r="8" fill="#ff4f5e"/><path d="M42 51.500a8 8 0 0 0 16 0z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="story">
+      <p>We grew up playing games made somewhere else. Their cities. Their heroes. Their skies. We loved every one of them, and we always wondered: when will it be our turn?</p>
+      <p class="loud">We got tired of waiting. So we started building.</p>
+      <p>Tiny Gamepad is a small game studio from India. We make games with AI, and they open right in your browser. No downloads, no expensive PC. In our first one you can land a jet in Mumbai in the middle of a monsoon storm.</p>
+      <p>Other countries have big studios and big budgets. We have an idea, a lot of late nights, and you.</p>
+      <p class="loud">Our dream: to become India’s best AI game studio, and to make the world play something made here.</p>
+      <p>We can’t do it alone. Play a game. Send it to a friend. Tell us what’s broken. Every flight and every share keeps this dream in the <span style="white-space: nowrap">air. <svg class="heart" viewBox="0 0 24 22" role="img" aria-label="With love"><path d="M12 21C5 15.500 1 11.500 1 7a6 6 0 0 1 11-3.300A6 6 0 0 1 23 7c0 4.500-4 8.500-11 14z" fill="#ff4f5e"/></svg></span></p>
+    </div>
+  </section>
+  <section class="next"><p>The next tiny game will land here.</p><!--FOLLOW--></section>
+</main>
+<script>/*HOME*/</script>
+</body>
+</html>

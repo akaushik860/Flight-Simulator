@@ -23,6 +23,17 @@ export const FLAPS = [
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const approach = (v, target, step) => v + clamp(target - v, -step, step);
 
+// Angle of attack and thrust (0 to 1) that hold the 3 degree approach at `v` m/s with gear down and full flaps.
+// `flaps` is the setting the angle is for.
+export function steady(type, density, v, flaps = 3) {
+  const q = 0.5 * 1.225 * density * v * v * type.wing, full = FLAPS[3], weight = type.mass * G;
+  const i = Math.min(2, Math.floor(flaps)), flapLift = FLAPS[i].cl + (FLAPS[i + 1].cl - FLAPS[i].cl) * (flaps - i);
+  const cl = weight * Math.cos(3 * DEG) / q;
+  const drag = q * (0.022 + 0.04 * cl * cl + full.cd + 0.02);
+  const most = type.thrust * density ** 0.7 * Math.max(0.2, 1 - v / 450);
+  return { alpha: (cl - 0.25 - flapLift) / 5.2, thrust: clamp(((drag - weight * Math.sin(3 * DEG)) / most - 0.03) / 0.97, 0, 1) };
+}
+
 export class Aircraft {
   constructor(env = clearfield, type = TYPES.a320) {
     this.env = env;
@@ -67,9 +78,11 @@ export class Aircraft {
       const v = (this.type.vref + 3) / KT;
       this.pos.set(end.aim.x - end.dx * dist, end.aim.elev + GEAR_HEIGHT + dist * Math.tan(3 * DEG), end.aim.z - end.dz * dist);
       this.vel.set(end.dx * v * Math.cos(3 * DEG), -v * Math.sin(3 * DEG), end.dz * v * Math.cos(3 * DEG));
-      this.euler.set(0.2 * DEG, end.yaw, 0);
+      // Balanced on the path: with the controls left alone it neither sinks below nor climbs above.
+      const calm = steady(this.type, this.density, v);
+      this.euler.set(calm.alpha - 3 * DEG, end.yaw, 0);
       this.flaps = 3;
-      this.throttle = this.engine = 0.19;
+      this.throttle = this.engine = calm.thrust;
       this.onGround = false;
       this.hasFlown = true;
     } else {
@@ -334,7 +347,9 @@ export class Aircraft {
       const rank = Math.abs(lateral) + dist / 4000;
       if (best && rank >= best.rank) continue;
       const angle = Math.atan2(y - GEAR_HEIGHT - e.aim.elev, dist) / DEG;
-      best = { rank, runway: e.ident, airport: rw.airport.code, dist, lateral, vertical: angle - 3 };
+      // Angle of the flight path to the runway's direction, positive to the right.
+      const track = Math.atan2(this.vel.z * e.dx - this.vel.x * e.dz, this.vel.x * e.dx + this.vel.z * e.dz);
+      best = { rank, runway: e.ident, airport: rw.airport.code, dist, lateral, track, vertical: angle - 3 };
     }
     return best;
   }

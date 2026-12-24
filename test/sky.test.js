@@ -10,6 +10,7 @@ import { Sky, ROOM, AROUND } from '../src/sky.js';
 import { mixWeather, TIMES, WEATHER } from '../src/conditions.js';
 import { challenge, record, standing, CHALLENGES } from '../src/daily.js';
 import { cardText } from '../src/card.js';
+import { arriving } from '../src/store.js';
 import { Journey } from '../src/journey.js';
 
 const index = new AirportIndex(JSON.parse(readFileSync(new URL('../src/data/airports.json', import.meta.url))));
@@ -85,4 +86,12 @@ test('storm bumps cost no points, and the bonus never passes 100', () => {
   j.end();
   j.bonus = 10;
   assert.equal(j.total().score, 100);
+});
+
+test('scores from the old address are taken over, nonsense is not', () => {
+  const link = (o) => `#from=${encodeURIComponent(JSON.stringify(o))}`, daily = { day: 20810, best: 67, streak: 3 };
+  assert.deepEqual(arriving(link({ daily, landings: 4 })), { daily, landings: 4 });
+  assert.deepEqual(arriving(link({ daily: null, landings: null })), {});
+  assert.deepEqual(arriving(link({ daily: { day: 1, best: 900, streak: 1 }, landings: '<b>' })), {});
+  assert.deepEqual(arriving('#from=%7Bbroken'), {});
 });

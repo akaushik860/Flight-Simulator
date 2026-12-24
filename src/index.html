@@ -63,6 +63,8 @@ button[aria-pressed=true] { background: #3a5564; } .seg button[aria-pressed=true
 #nav { position: absolute; left: 14px; top: 14px; width: 292px; padding: 11px 14px; background: var(--panel); border-radius: 6px; font-size: 14px; }
 #nav dl { display: none; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; } #nav.trip dl { display: grid; } #nav dt { color: var(--dim); } #nav dd { margin: 0; font-weight: 600; }
 #navScore { margin-top: 6px; color: var(--go); font-weight: 600; } #rStats small { display: block; font-size: 12.5px; }
+#made { position: fixed; right: 10px; top: 94px; font-size: 12px; color: #fff; opacity: .72; text-shadow: 0 0 3px #000, 0 1px 2px #000; pointer-events: none; }
+#made svg, .made svg { width: 17px; height: 11.3px; margin: 0 1px; vertical-align: -1px; border-radius: 1px; } .touch .made.bytouch { display: block; margin: 12px 0 0; font-size: 12.5px; color: var(--dim); }
 #stop { z-index: 9; } #extras { margin-top: 12px; } #build { margin: 12px 0 0; font-size: 12.5px; color: var(--dim); }
 #nav .row { gap: 6px; margin-top: 9px; pointer-events: auto; } #nav button { padding: 5px 9px; font-size: 12.5px; }
 .error { background: #7d1c15; border-radius: 5px; padding: 10px 14px; margin-bottom: 16px; }
@@ -80,8 +82,36 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 .stars { display: flex; align-items: center; margin: 6px 0 14px -6px; } .stars label { position: relative; width: 46px; margin: 0; text-align: center; font-size: 36px; line-height: 46px; color: #546772; cursor: pointer; border-radius: 6px; } .stars label.lit { color: var(--go); } .stars label:has(:focus-visible) { outline: 3px solid #fff; } .stars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } #fbWord { margin-left: 8px; font-weight: 600; }
 #card { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; padding: 16px; border: 0; border-radius: 8px; background: #0c1318; color: var(--text); } #card::backdrop { background: #000a; }
 #cardPic { display: block; width: min(100%, 448px, calc((100vh - 170px) * 0.8)); aspect-ratio: 4 / 5; margin: 0 auto 14px; } #cardNote { margin-bottom: 12px; font-weight: 600; text-align: center; } #card .row { justify-content: center; max-width: 480px; }
+#insta { margin: 12px 0 0; font-size: 14px; } #insta a, #feedback p a { color: var(--text); font-weight: 600; } #insta a { display: inline-block; padding: 5px 0; }
 .button { font-weight: 600; color: var(--text); background: #24323b; border-radius: 5px; padding: 11px 18px; text-decoration: none; } .button:hover { background: #31434e; }
+#news { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; padding: 9px 6px 9px 12px; border-radius: 6px; background: #17415a; font-size: 14px; line-height: 1.4; } #news span { flex: 1; } #news button { padding: 2px 10px; background: none; font-size: 19px; line-height: 1.1; }
 #daily { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 12px; background: #1b262d; border-radius: 6px; } #daily > div { flex: 1; min-width: 0; line-height: 1.35; } #daily small { display: block; color: var(--go); font-size: 12.5px; font-weight: 600; } #daily strong { display: block; font-size: 15px; } #daily div > span { color: var(--dim); font-size: 13px; } #daily button { padding: 9px 16px; }
+/* The leaderboard: a strip in the menu, and a panel on the right or over the whole phone. */
+#daily:has(+ #bOpen:not([hidden])) { margin-bottom: 0; border-radius: 6px 6px 0 0; }
+#bOpen { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; margin-bottom: 14px; padding: 8px 12px; border-top: 1px solid #33434d; border-radius: 0 0 6px 6px; background: #22303a; font-size: 14px; font-weight: 400; text-align: left; } #bOpen[hidden] { display: none; } #bOpen:hover { background: #2b3c48; }
+#bOpen svg { width: 20px; height: 14px; fill: var(--go); flex: none; } #bLead { flex: 1; min-width: 0; display: flex; white-space: pre; } #bLead span { flex: none; } #bLead i { font-style: normal; } .touch.tall #bLead i { display: none; } #bLead strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #bOpen b { color: var(--go); }
+#board { position: fixed; z-index: 6; right: clamp(16px, 4vw, 60px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 14px; width: min(460px, calc(100vw - 32px)); height: min(760px, calc(100vh - 32px)); padding: 22px 24px; background: #0c1318f7; border-radius: 8px; } #board[hidden] { display: none; }
+#board .top { display: flex; align-items: flex-start; gap: 12px; } #board .top div { flex: 1; } #board h2 { font-size: 26px; } #board p { margin: 0; font-size: 14px; color: var(--dim); } #board .seg { margin: 0; flex: none; }
+#bClose { width: 44px; height: 44px; padding: 0; flex: none; } #bClose svg { width: 16px; height: 16px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; }
+#board ol, #board ul { list-style: none; margin: 0; padding: 0; }
+#podium { display: flex; align-items: flex-end; gap: 6px; border-bottom: 2px solid #33434d; flex: none; } #podium:empty { display: none; }
+#podium li { flex: 1 1 0; min-width: 0; max-width: 34%; display: flex; flex-direction: column; align-items: center; text-align: center; } #podium .p1 { order: 2; } #podium .p2 { order: 1; } #podium .p3 { order: 3; } #podium li > strong { max-width: 100%; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; } #podium .p1 > strong { font-size: 18px; }
+#podium .p1::before { content: ""; width: 26px; height: 18px; margin-bottom: 3px; background: var(--go); clip-path: polygon(8% 89%, 4% 22%, 29% 50%, 50% 5%, 71% 50%, 96% 22%, 92% 89%); }
+#podium .where { display: flex; justify-content: center; gap: 5px; max-width: 100%; margin: 2px 0 6px; font-size: 13px; color: var(--dim); } #podium .where span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#podium div { width: 100%; height: 66px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 6px 6px 0 0; color: #17130a; background: #e39a5f; } #podium .p2 div { height: 80px; background: #cfd8de; } #podium .p1 div { height: 102px; background: var(--go); } #podium b { font-size: 26px; line-height: 1.05; } #podium .p1 b { font-size: 34px; } #podium small { font-size: 12px; font-weight: 600; }
+#board .list { flex: 1; min-height: 0; overflow: auto; } #bNote:empty { display: none; }
+#ranks li, #mine li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 32px; align-items: center; gap: 8px; padding: 8px 10px; font-size: 15px; border-bottom: 1px solid #22303a; } #board .rank, #board .soft { color: var(--dim); } #board .soft { font-size: 13px; } #board .rank { font-weight: 600; } #board li > strong:last-child { text-align: right; }
+#board .who { display: flex; gap: 8px; min-width: 0; font-weight: 600; } #board .who span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #board .flag { flex: none; }
+#board li.me { background: #3a5564; border-radius: 6px; } #board li.me span { color: var(--text); }
+#board .foot { flex: none; } #bRemove { padding: 8px 0 0; background: none; font-size: 13px; color: var(--dim); text-decoration: underline; }
+#join button { padding: 11px 14px; } .touch.tall #join button { padding: 11px 10px; font-size: 15px; }
+body:has(#board:not([hidden])) #jOpen { display: none; }
+#jBox { margin: 0 0 18px; padding: 14px 16px; background: #1b262d; border-radius: 6px; } #jBox h3 { margin: 0 0 12px; font-size: 17px; line-height: 1.3; } #join p { margin: 10px 0 12px; font-size: 13px; } #join .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; } #join label { margin: 0; font-size: 13px; } #join input, #join select { display: block; width: 100%; height: 44px; margin-top: 4px; font-size: 16px; background: #0c1318; }
+@media (max-width: 959px) { #board { right: 50%; transform: translate(50%, -50%); } }
+.touch #board { inset: 0; transform: none; width: auto; height: auto; border-radius: 0; background: #0c1318; gap: 12px; padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.touch:not(.tall) #board { display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; } .touch:not(.tall) #board[hidden] { display: none; } .touch:not(.tall) #board .top { grid-column: 1 / 3; } .touch:not(.tall) #podium { grid-area: 3 / 1 / 5 / 2; align-self: end; } .touch:not(.tall) #board .seg { grid-area: 2 / 1; } .touch:not(.tall) #board .list { grid-area: 2 / 2 / 4 / 3; } .touch:not(.tall) #board .foot { grid-area: 4 / 2; } .touch:not(.tall) #bRemove { padding: 4px 0 0; min-height: 0; }
+.touch.tall #weather { padding-left: 9px; padding-right: 2px; }
+#by { margin: 14px 0 0; font-size: 13px; } #by a { color: var(--text); }
 #touch, .bytouch, #deck .slim { display: none; }
 /* Touch screens. --l, --r and --b keep clear of rounded corners and the camera notch. */
 .touch { --l: max(10px, env(safe-area-inset-left)); --r: max(10px, env(safe-area-inset-right)); --b: max(10px, env(safe-area-inset-bottom)); --t: max(8px, env(safe-area-inset-top)); touch-action: manipulation; }
@@ -110,6 +140,8 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 .touch #caption, .touch #hud.inside #caption { left: calc(50% + 28px); bottom: calc(var(--b) + 87px); max-width: 340px; padding: 3px 10px; font-size: 12.5px; line-height: 1.25; background: var(--glass); } .touch #caption b { font-size: 11px; }
 .touch #credit { position: static; max-width: none; margin-top: 14px; padding: 0; background: none; font-size: 11px; color: var(--dim); }
 #mapBy { position: absolute; right: var(--r); bottom: calc(var(--b) + 129px); font-size: 9px; color: #fff; }
+.touch #made { right: var(--r); top: auto; bottom: calc(var(--b) + 142px); font-size: 10px; } .touch #made svg { width: 14px; height: 9.3px; } .touch.tall #made { bottom: calc(var(--b) + 296px); }
+.touch #made:has(~ :is(#menu, #loading, #pause, #result):not([hidden])) { display: none; }
 /* Held sideways there is no height to spare: the flight buttons move to the free right side. */
 .touch:not(.tall) #nav .row { position: fixed; right: var(--r); top: calc(var(--t) + 46px); width: 178px; margin: 0; justify-content: flex-end; }
 .touch #hud:has(~ :is(#result, #pause):not([hidden])) :is(#touch, #deck, #nav, #hint) { display: none; }
@@ -125,6 +157,8 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 </head>
 <body>
 <canvas id="view"></canvas>
+<!-- The flag is drawn because Windows has no flag emoji. -->
+<div id="made">Made in India <svg viewBox="0 0 30 20" role="img" aria-label="Indian flag"><path fill="#ff9933" d="M0 0h30v7H0z"/><path fill="#fff" d="M0 6.7h30v6.6H0z"/><path fill="#138808" d="M0 13.3h30V20H0z"/><circle cx="15" cy="10" r="2.5" fill="none" stroke="#000080" stroke-width=".7"/><path stroke="#000080" stroke-width=".35" d="M12.5 10h5M15 7.5v5M13.2 8.2l3.6 3.6M16.8 8.2l-3.6 3.6"/></svg> with love</div>
 <div id="hud" hidden>
   <div id="nav"><b id="navTitle"></b>
     <dl><dt>To go</dt><dd id="navGo"></dd><dt>Next</dt><dd id="navNext"></dd><dt>Path</dt><dd id="navAim"></dd></dl>
@@ -156,7 +190,9 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 </div>
 <section id="menu" class="sheet">
   <h1>Clearfield Flight</h1>
+  <div id="news" role="status" hidden><span></span><button aria-label="Close this note">×</button></div>
   <div id="daily"><div><small>Daily challenge: <span id="dLevel"></span></small><strong id="dName"></strong><span id="dMore"></span></div><button id="dGo">Play</button></div>
+  <button id="bOpen" aria-expanded="false" aria-controls="board" hidden><svg viewBox="0 0 26 18" aria-hidden="true"><path d="M2 16 1 4l6.5 5L13 1l5.5 8L25 4l-1 12z"/></svg><span id="bLead">Daily leaderboard</span><b>Leaderboard</b></button>
   <div class="seg" role="group" aria-label="Flight type"><button data-trip="free">Free flight</button><button data-trip="route">Airport to airport</button></div>
   <div class="stop"><button class="slot" id="from"><small>From</small><strong></strong><span></span></button><select id="rwy" aria-label="Departure runway"></select></div>
   <div class="stop onlytrip"><button class="slot" id="to"><small>To</small><strong></strong><span></span></button><select id="rwyTo" aria-label="Arrival runway"></select></div>
@@ -184,6 +220,8 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
     <dt>X</dt><dd>Spoilers</dd><dt>Space</dt><dd>Brakes</dd><dt>C</dt><dd>Change view: chase, cockpit, window seat, orbit, tower. Drag to look around</dd><dt>Z</dt><dd>Autopilot, or automatic taxi on the ground</dd><dt>T</dt><dd>Speed up time, autopilot only</dd><dt>E</dt><dd>Start the engines at the gate</dd><dt>N</dt><dd>Skip the taxi, or skip ahead on a route</dd><dt>B</dt><dd>Go around a storm ahead</dd><dt>L / K</dt><dd>Time of day / weather</dd><dt>P / R</dt><dd>Pause / restart</dd>
   </dl></details>
   <div class="row" id="extras"><button data-music>Music on</button><button id="full" hidden>Full screen</button><button data-feedback="menu">Feedback</button></div>
+<!--INSTA-->  <p id="by">A game by <!--STUDIO--></p>
+  <p class="made bytouch">Made in India <svg viewBox="0 0 30 20" role="img" aria-label="Indian flag"><path fill="#ff9933" d="M0 0h30v7H0z"/><path fill="#fff" d="M0 6.7h30v6.6H0z"/><path fill="#138808" d="M0 13.3h30V20H0z"/><circle cx="15" cy="10" r="2.5" fill="none" stroke="#000080" stroke-width=".7"/><path stroke="#000080" stroke-width=".35" d="M12.5 10h5M15 7.5v5M13.2 8.2l3.6 3.6M16.8 8.2l-3.6 3.6"/></svg> with love</p>
   <p id="build" hidden></p>
 </section>
 <section id="stop" class="sheet" role="alert" hidden><h2>3D graphics are not available</h2><p>This game needs WebGL 2. Turn on hardware acceleration in your browser settings, or use a current version of Chrome, Edge, Firefox or Safari.</p></section>
@@ -193,7 +231,20 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 <section id="pause" class="sheet" hidden><h2>Paused</h2><p>Your flight is held where you left it.</p>
   <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-music>Music on</button><button id="allSound" class="bytouch">Sound on</button></div></section>
 <section id="result" class="sheet" hidden><h2 id="rTitle"></h2><p id="rText"></p><dl id="rStats"></dl>
-  <div class="row"><button class="main" data-again>Fly again</button><button id="share">Share picture</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button></div></section>
+  <div id="jBox" hidden><h3 id="jTitle" role="status"></h3>
+    <form id="join" novalidate><div class="two"><label>Name<input id="jName" maxlength="16" autocomplete="nickname" spellcheck="false"></label><label>Country<select id="jCountry"></select></label></div>
+      <div id="jNote" class="error" role="alert" hidden></div>
+      <div class="row"><button class="main" id="jGo">Join the leaderboard</button><button type="button" id="jNo">No thanks</button></div>
+      <p>Everyone can see this. Use a nickname. You can delete it at any time.</p></form>
+    <div class="row"><button type="button" id="jAsk" hidden>Join the leaderboard</button><button type="button" id="jOpen">See leaderboard</button></div></div>
+  <div class="row"><button class="main" data-again>Fly again</button><button id="share">Share picture</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button><!--FOLLOW--></div></section>
+<section id="board" aria-labelledby="bTitle" hidden>
+  <div class="top"><div><h2 id="bTitle">Daily leaderboard</h2><p id="bWhat"></p></div><button id="bClose" aria-label="Close the leaderboard"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2 2 14"/></svg></button></div>
+  <div class="seg" role="group" aria-label="Day"><button id="bToday" aria-pressed="true">Today</button><button id="bYesterday" aria-pressed="false">Yesterday</button></div>
+  <ol id="podium" aria-label="Top 3"></ol>
+  <div class="list"><p id="bNote" role="status"></p><ol id="ranks" start="4" aria-label="Ranks 4 to 50"></ol></div>
+  <div class="foot"><ul id="mine" aria-label="Your rank"></ul><button id="bRemove" hidden>Remove me from the leaderboard</button></div>
+</section>
 <dialog id="card" aria-label="Share your flight">
   <img id="cardPic" alt=""><div id="cardNote" role="status" hidden></div>
   <div class="row"><button class="main" id="cardSend">Share</button><a class="button" id="cardSave" download="clearfield-flight.jpg">Save picture</a><button id="cardCopy">Copy link</button><button id="cardClose">Close</button></div>
@@ -206,7 +257,7 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
     </div>
     <label for="fbText">What should we add or fix? (optional)</label>
     <textarea id="fbText" rows="4" maxlength="480" placeholder="A new aircraft, an airport, something that went wrong"></textarea>
-    <p>Sent without your name, so we cannot reply. Please leave out personal details.</p>
+    <p>Sent without your name, so we cannot reply. Please leave out personal details.<!--DM--></p>
     <div id="fbNote" class="error" role="alert" hidden></div>
     <div class="row"><button class="main" type="submit">Send</button><button type="button" data-close>Cancel</button></div>
   </form>

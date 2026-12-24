@@ -1,4 +1,8 @@
 {
   "umamiWebsiteId": "0dd1606e-d936-42af-ae1f-4c0eea618027",
-  "domains": "clearfield-flight.netlify.app"
+  "domains": "tinygamepad.com,www.tinygamepad.com",
+  "leaderboard": "https://leaderboard.tinygamepad.workers.dev",
+  "instagram": "tinygamepad",
+  "oldHost": "clearfield-flight.netlify.app",
+  "home": "https://tinygamepad.com"
 }
