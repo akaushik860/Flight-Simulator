@@ -67,6 +67,39 @@ async function standing(db, day, player) {
   return { rank: n + 1, name: mine.name, country: mine.country, score: mine.score, sink: mine.sink };
 }
 
+// Weeks run from Monday to Sunday. Day 0, 1 January 1970, was a Thursday.
+export const mondayOf = (day) => day - ((day + 3) % 7);
+
+// Everyone's best score of each day of a week, added up. Ties go to fewer days, then to who got there first.
+// It reads a whole week of rows, so it is kept longer than a day's board, and ranks are taken from the same list.
+const weeks = new Map(), WEEK_HOLD = 60e3, PAST_HOLD = 600e3;
+async function week(db, from, now, hold = WEEK_HOLD) {
+  const old = weeks.get(from);
+  if (old && now - old.now < hold && now >= old.now) return old.value;
+  // With a single MAX, SQLite takes the name and country from that same row: the player's latest day.
+  // Someone hidden on any day stays off the whole week.
+  const { results } = await db.prepare('SELECT player, name, country, SUM(score) AS score, COUNT(*) AS days, MAX(at) AS at FROM scores WHERE day BETWEEN ?1 AND ?1 + 6 GROUP BY player HAVING SUM(hidden) = 0 ORDER BY SUM(score) DESC, COUNT(*), MAX(at)').bind(from).all();
+  for (const k of weeks.keys()) if (k < from - 7) weeks.delete(k);
+  weeks.set(from, { now, value: results });
+  return results;
+}
+const shown = ({ name, country, score, days }) => ({ name, country, score, days });
+
+async function weekBoard(db, today, now, player) {
+  const from = mondayOf(today);
+  let all = await week(db, from, now), me = null;
+  if (player) {
+    const mine = await db.prepare('SELECT SUM(score) AS score, COUNT(*) AS days FROM scores WHERE player = ?1 AND day IN (?2, ?2 + 1, ?2 + 2, ?2 + 3, ?2 + 4, ?2 + 5, ?2 + 6)').bind(player, from).first();
+    const find = () => all.findIndex((t) => t.player === player);
+    let i = find();
+    // The kept list may be older than the player's last landing.
+    if (mine?.days && (all[i]?.score !== mine.score || all[i].days !== mine.days)) { all = await week(db, from, now, 0); i = find(); }
+    if (i >= 0) me = { rank: i + 1, ...shown(all[i]) };
+  }
+  const [last] = await week(db, from - 7, now, PAST_HOLD);
+  return { week: from, top: all.slice(0, TOP).map(shown), last: last ? shown(last) : null, ...(player && { me }) };
+}
+
 // Slows down anyone who sends without pause. Kept in memory only.
 const recent = new Map();
 function tooFast(who, now, most = 20) {
@@ -83,6 +116,7 @@ export async function handle(request, env, now = Date.now()) {
   const today = dayOf(now), db = env.DB;
 
   if (request.method === 'GET' && url.pathname === '/board') {
+    if (url.searchParams.get('day') === 'week') return reply(await weekBoard(db, today, now));
     const day = url.searchParams.get('day') === 'yesterday' ? today - 1 : today;
     const here = request.cf?.country;
     return reply({ day, top: await board(db, day, now), here: /^[A-Z]{2}$/.test(here ?? '') && here !== 'XX' ? here : null });
@@ -96,10 +130,12 @@ export async function handle(request, env, now = Date.now()) {
   if (!b || typeof b.id !== 'string' || !/^[0-9a-f]{32}$/.test(b.id)) return reply({ error: 'bad request' }, 400);
   const player = await hash(b.id);
 
+  if (url.pathname === '/me' && b.day === 'week') return reply(await weekBoard(db, today, now, player));
   if (url.pathname === '/me') return reply({ me: await standing(db, b.day === today - 1 ? today - 1 : today, player) });
   if (url.pathname === '/delete') {
     await db.prepare('DELETE FROM scores WHERE player = ?').bind(player).run();
     kept.clear();
+    weeks.clear();
     return reply({ deleted: true });
   }
   if (url.pathname !== '/score') return reply({ error: 'not found' }, 404);

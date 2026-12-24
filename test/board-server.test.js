@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { handle, scoreOf, cleanName, possible } from '../server/worker.js';
+import { handle, scoreOf, cleanName, possible, mondayOf } from '../server/worker.js';
 import { scoreLanding } from '../src/physics.js';
 
 // Cloudflare's database, played by the SQLite inside Node.
@@ -88,6 +88,42 @@ test('deleting removes every day of that player only; hidden rows vanish; yester
   assert.deepEqual((await get(env, '?day=yesterday', NOON + 864e5)).top.map((t) => t.name), ['Player 2']);
   env.raw.exec('UPDATE scores SET hidden = 1');
   assert.equal((await get(env, '?day=yesterday', NOON + 864e5 + 60e3)).top.length, 0);
+});
+
+test('the week adds up each day’s best, Monday to Sunday', async () => {
+  const env = fake(), on = (d, n, o, l) => send(env, n, { day: d, ...o }, l, { now: d * 864e5 + 6e7 + n });
+  assert.equal(new Date(mondayOf(DAY) * 864e5).toISOString().slice(0, 10), '2026-12-21');
+  for (let d = DAY; d < DAY + 4; d++) assert.equal(mondayOf(d), DAY - 3);
+  assert.equal(mondayOf(DAY + 4), DAY + 4);
+  const one = (await on(DAY - 4, 3, {}, { sink: 0.3 })).me.score; // Sunday: the week before.
+  const a = (await on(DAY - 3, 1, {}, { sink: 2 })).me.score;
+  await on(DAY, 1, {}, { sink: 4 });
+  const b = (await on(DAY, 1, { name: 'Renamed' }, { sink: 2.5 })).me.score;
+  const c = (await on(DAY, 2, {}, { sink: 0.3 })).me.score;
+  const now = DAY * 864e5 + 7e7, r = await get(env, '?day=week', now);
+  assert.deepEqual(r.top, [{ name: 'Renamed', country: 'IN', score: a + b, days: 2 }, { name: 'Player 2', country: 'IN', score: c, days: 1 }]);
+  assert.deepEqual(r.last, { name: 'Player 3', country: 'IN', score: one, days: 1 });
+  const mine = (n, t = now) => post(env, '/me', { id: id(n), day: 'week' }, { now: t });
+  assert.equal((await mine(2)).me.rank, 2); assert.equal((await mine(99)).me, null); assert.equal((await mine(3)).me, null);
+  // A landing shows at once to the player who made it, although the list is kept for a minute.
+  await on(DAY, 3, {}, { sink: 3 });
+  const after = await mine(3, now + 5);
+  assert.equal(after.me.rank, 3); assert.equal(after.top.length, 3);
+  env.raw.exec(`UPDATE scores SET hidden = 1 WHERE name = 'Renamed'`);
+  assert.deepEqual((await get(env, '?day=week', now + 7e4)).top.map((t) => t.name), ['Player 2', 'Player 3']);
+  await post(env, '/delete', { id: id(2) }, { now: now + 7e4 });
+  assert.deepEqual((await get(env, '?day=week', now + 7e4)).top.map((t) => t.name), ['Player 3']);
+  // On Monday the board starts again and names the winner of the week before.
+  const monday = await get(env, '?day=week', (DAY + 4) * 864e5 + 1);
+  assert.deepEqual([monday.top.length, monday.last.name], [0, 'Player 3']);
+});
+
+test('equal weeks go to fewer days, then to who was first', async () => {
+  const env = fake(), add = env.raw.prepare('INSERT INTO scores VALUES (?,?,?,?,?,?,?,?,0)');
+  add.run(DAY - 1, 'a', 'Two days', 'IN', 40, 1, 1, 1); add.run(DAY, 'a', 'Two days', 'IN', 40, 1, 1, 2);
+  add.run(DAY, 'b', 'Later', 'IN', 80, 1, 1, 9); add.run(DAY, 'c', 'Earlier', 'IN', 80, 1, 1, 3);
+  await post(env, '/delete', { id: id(5) }); // Empties what the server keeps in memory.
+  assert.deepEqual((await get(env, '?day=week')).top.map((t) => t.name), ['Earlier', 'Later', 'Two days']);
 });
 
 test('slows down a flood from one address', async () => {

@@ -13,6 +13,9 @@ export const flag = (code) => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(..
 export const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 export const untilNext = (ms = Date.now()) => { const m = Math.max(1, Math.ceil((864e5 - (ms % 864e5)) / 6e4)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 
+// Weeks start on Monday, when the daily challenge changes.
+export const untilWeek = (ms = Date.now()) => { const day = Math.floor(ms / 864e5), h = Math.ceil(((day - ((day + 3) % 7) + 7) * 864e5 - ms) / 36e5); return h >= 48 ? `${Math.floor(h / 24)} days` : h > 1 ? `${h} hours` : 'less than an hour'; };
+
 // What the server needs to know about a touchdown.
 export const report = (l) => ({ sink: Math.max(0.02, l.sink), fromAim: l.fromAim, x: l.x, speed: l.speed, stopped: !!l.stoppedOnRunway });
 // The rank a landing would take, or null when that is below the names shown.
@@ -24,18 +27,20 @@ export const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((
 
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
 
+const TABS = [['bToday', 'today'], ['bYesterday', 'yesterday'], ['bWeek', 'week']];
+
 export class Board {
   // `today()` is the day's challenge; `ranked(rank)` hears about the player's place.
   constructor(url, today, ranked) {
     const $ = this.$ = (id) => document.getElementById(id);
     this.url = url; this.today = today; this.ranked = ranked;
-    this.yesterday = false;
+    this.view = 'today';
     $('bOpen').hidden = !url;
     if (!url) return;
     $('bOpen').addEventListener('click', () => ($('board').hidden ? this.open($('bOpen')) : this.close()));
     $('jOpen').addEventListener('click', () => this.open($('jOpen')));
     $('bClose').addEventListener('click', () => this.close());
-    for (const [id, y] of [['bToday', false], ['bYesterday', true]]) $(id).addEventListener('click', () => { this.yesterday = y; this.fill(); });
+    for (const [id, view] of TABS) $(id).addEventListener('click', () => { this.view = view; this.fill(); });
     $('bRemove').addEventListener('click', () => this.remove());
     $('jCountry').append(new Option('Choose', ''), ...countries().map(([c, n]) => new Option(n, c)));
     $('join').addEventListener('submit', (e) => { e.preventDefault(); this.join(); });
@@ -72,7 +77,7 @@ export class Board {
     // Only a button press names a button; opening by itself beside a result does not count.
     if (from) track('leaderboard-opened', { from: from.id === 'bOpen' ? 'menu' : 'after flight' });
     this.from = from;
-    this.yesterday = false;
+    this.view = 'today';
     this.$('board').hidden = false;
     this.$('bOpen').setAttribute('aria-expanded', 'true');
     this.fill();
@@ -88,11 +93,18 @@ export class Board {
   }
 
   async fill() {
-    const { $ } = this, y = this.yesterday, c = this.today(), turn = this.turn = {};
-    $('bToday').setAttribute('aria-pressed', !y); $('bYesterday').setAttribute('aria-pressed', y);
-    $('bWhat').textContent = y ? 'Yesterday’s final result' : `${c.name}. New challenge in ${untilNext()}`;
+    const { $, view } = this, y = view === 'yesterday', c = this.today(), turn = this.turn = {};
+    for (const [id, v] of TABS) $(id).setAttribute('aria-pressed', v === view);
+    $('bTitle').textContent = view === 'week' ? 'Weekly leaderboard' : 'Daily leaderboard';
+    $('bWhat').textContent = view === 'week' ? `Best score of each day, added up. New week in ${untilWeek()}` : y ? 'Yesterday’s final result' : `${c.name}. New challenge in ${untilNext()}`;
     $('bRemove').hidden = !this.player;
     $('bNote').textContent = 'Loading…';
+    if (view === 'week') {
+      const p = this.player, r = await (p ? this.#ask('/me', { id: p.id, day: 'week' }) : this.#ask('/board?day=week'));
+      if (turn !== this.turn) return;
+      if (r.last) $('bWhat').append(el('br'), 'Last week’s winner: ', el('b', '', r.last.name), `, ${r.last.score}`);
+      return this.show(r.ok && r.week ? r.top : null, r.me);
+    }
     const p = this.player, [r, m] = await Promise.all([this.#ask(y ? '/board?day=yesterday' : '/board'), p && this.#ask('/me', { id: p.id, day: c.day - (y ? 1 : 0) })]);
     // A later click has asked for something else.
     if (turn !== this.turn) return;
@@ -100,10 +112,10 @@ export class Board {
   }
 
   show(top, me) {
-    const { $ } = this, y = this.yesterday;
-    const feet = (t) => `${t.sink} ft/min`;
+    const { $, view } = this;
+    const feet = (t) => (view === 'week' ? `${t.days} ${t.days === 1 ? 'day' : 'days'}` : `${t.sink} ft/min`);
     const mark = (t) => { const f = el('span', 'flag', flag(t.country)); f.title = countryName(t.country); return f; };
-    $('bNote').textContent = !top ? 'The leaderboard cannot be reached. Check your connection and open it again.' : top.length ? '' : y ? 'Nobody joined yesterday.' : 'Nobody has landed yet today. Be the first!';
+    $('bNote').textContent = !top ? 'The leaderboard cannot be reached. Check your connection and open it again.' : top.length ? '' : view === 'yesterday' ? 'Nobody joined yesterday.' : view === 'week' ? 'Nobody has landed yet this week. Be the first!' : 'Nobody has landed yet today. Be the first!';
     $('podium').replaceChildren(...(top ?? []).slice(0, 3).map((t, i) => el('li', `p${i + 1}`,
       el('strong', '', t.name), el('span', 'where', mark(t), el('span', '', countryName(t.country))),
       el('div', '', el('b', '', `${t.score}`), el('small', '', `${nth(i + 1)}, ${feet(t)}`)))));
@@ -159,7 +171,7 @@ export class Board {
     $('jTitle').textContent = r.me ? `You are ${nth(r.me.rank)} in the world today` : 'Your score is saved';
     if (r.me) this.ranked(r.me.rank);
     $('bRemove').hidden = false;
-    if (!$('board').hidden && !this.yesterday) { this.turn = {}; this.show(r.top, r.me); }
+    if (!$('board').hidden && this.view === 'today') { this.turn = {}; this.show(r.top, r.me); }
   }
 
   async remove() {

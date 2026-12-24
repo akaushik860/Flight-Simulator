@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countries, countryName, flag, nth, untilNext, report, wouldRank, newId } from '../src/board.js';
+import { countries, countryName, flag, nth, untilNext, untilWeek, report, wouldRank, newId } from '../src/board.js';
 import { possible } from '../server/worker.js';
 import { cardText } from '../src/card.js';
 import { arriving } from '../src/store.js';
@@ -12,6 +12,8 @@ test('countries, flags and words', () => {
   assert.equal(countryName('IN'), 'India'); assert.equal(flag('IN'), '🇮🇳'); assert.equal(flag('<b'), '');
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 50, 101, 111].map(nth), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '50th', '101st', '111th']);
   assert.equal(untilNext(864e5 * 5 - 380 * 6e4), '6 h 20 min'); assert.equal(untilNext(864e5 * 5 - 1000), '1 min');
+  // Day 20811 is Thursday 24 December 2026; the week ends as Monday begins.
+  assert.equal(untilWeek(20811 * 864e5), '4 days'); assert.equal(untilWeek(20814 * 864e5), '24 hours'); assert.equal(untilWeek(20815 * 864e5 - 1000), 'less than an hour'); assert.equal(untilWeek(20815 * 864e5), '7 days');
 });
 
 test('what is sent passes the server’s check, even for the softest touch', () => {

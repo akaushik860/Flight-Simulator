@@ -242,7 +242,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="row"><button class="main" data-again>Fly again</button><button id="share">Share picture</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button><!--FOLLOW--></div></section>
 <section id="board" aria-labelledby="bTitle" hidden>
   <div class="top"><div><h2 id="bTitle">Daily leaderboard</h2><p id="bWhat"></p></div><button id="bClose" aria-label="Close the leaderboard"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2 2 14"/></svg></button></div>
-  <div class="seg" role="group" aria-label="Day"><button id="bToday" aria-pressed="true">Today</button><button id="bYesterday" aria-pressed="false">Yesterday</button></div>
+  <div class="seg" role="group" aria-label="Period"><button id="bToday" aria-pressed="true">Today</button><button id="bYesterday" aria-pressed="false">Yesterday</button><button id="bWeek" aria-pressed="false">This week</button></div>
   <ol id="podium" aria-label="Top 3"></ol>
   <div class="list"><p id="bNote" role="status"></p><ol id="ranks" start="4" aria-label="Ranks 4 to 50"></ol></div>
   <div class="foot"><ul id="mine" aria-label="Your rank"></ul><button id="bRemove" hidden>Remove me from the leaderboard</button></div>
