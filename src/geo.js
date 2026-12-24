@@ -200,6 +200,8 @@ const CELL = 2000, LEVEL = 250, BLEND = 1400;
 // Wheels rest on the drawn runway surface, which sits this far above the levelled ground.
 export const SURFACE = 0.2;
 
+const NEAR = [[0, 0], ...[25, 60].flatMap((d) => [[d, 0], [-d, 0], [0, d], [0, -d]])];
+
 export class RealGround {
   constructor(index, row, fetchTile) {
     this.index = index;
@@ -283,9 +285,12 @@ export class RealGround {
 
   groundHeight = (x, z) => this.height(x, z) + SURFACE;
 
+  // The elevation data has false pits below sea level at some airports by the sea, such as Dubai, Doha and
+  // Hong Kong. So paving, and the grass within 60 m of it, is never water.
   isWater = (x, z) => {
     this.height(x, z);
-    return !this.belowSea && this.raw !== null && this.raw <= 0 && this.nearest > 300;
+    if (this.belowSea || this.raw === null || this.raw > Math.min(0, this.airport.elev - 4) || this.nearest <= 300) return false;
+    return !NEAR.some(([dx, dz]) => this.isPaved(x + dx, z + dz));
   };
 
   runwayAt = (x, z) => runwayAt(this.#runwaysFor(x, z), x, z);

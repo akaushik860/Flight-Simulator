@@ -69,3 +69,18 @@ for (const code of ['LOWI', 'VABB', 'KSFO', 'EHAM', 'EGLL']) {
     }
   });
 }
+
+test('false pits in the elevation data do not crash a taxiing aircraft; the real sea still does', async () => {
+  // Everything reads 20 m below the sea, as parts of Dubai airport do.
+  const at = async (code, depth) => { const g = new RealGround(index, index.find(code), async () => new Float32Array(65536).fill(depth)); await g.elevation.loadAround(0, 0, 9000); return g; };
+  const beside = (g, d) => { for (let x = -9000; x <= 9000; x += 50) for (let z = -9000; z <= 9000; z += 50) { g.height(x, z); if (Math.abs(g.nearest - d) < 40) return { x, z }; } };
+  const g = await at('OMDB', -20), far = beside(g, 2000);
+  assert.equal(g.isWater(far.x, far.z), true, 'the open sea');
+  g.layouts.set('OMDB', { paved: (x, z) => Math.hypot(x - far.x, z - far.z) < 10, hits: () => false });
+  assert.equal(g.isWater(far.x, far.z), false, 'paving'); assert.equal(g.isWater(far.x + 60, far.z), false, 'grass beside the paving');
+  assert.equal(g.isWater(far.x + 100, far.z), true, 'sea beside the paving');
+  const low = await at('EHAM', -4), spot = beside(low, 900);
+  assert.equal(low.isWater(spot.x, spot.z), false, 'land below sea level at Amsterdam');
+  const bay = await at('KSFO', -5), off = beside(bay, 600);
+  assert.equal(bay.isWater(off.x, off.z), true, 'the bay beside San Francisco');
+});

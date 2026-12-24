@@ -9,10 +9,12 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
 const open = process.argv.includes('--public');
 const bundle = async (options) => (await build({ bundle: true, minify: true, write: false, ...options })).outputFiles[0].text;
-const { umamiWebsiteId: site, domains, instagram, oldHost, home, leaderboard, email } = JSON.parse(await readFile('web.config.json', 'utf8'));
+const { umamiWebsiteId: site, umamiCounts: counts, domains, instagram, oldHost, home, leaderboard, email } = JSON.parse(await readFile('web.config.json', 'utf8'));
 if (site && !/^[0-9a-f-]{36}$/i.test(site)) throw new Error('umamiWebsiteId in web.config.json is not a valid ID');
+// Without `umamiCounts`, page visits are not sent; the game still sends feedback.
+// `data-exclude-hash` keeps what the old address hands over, such as a leaderboard ID, out of the numbers.
 // `data-domains` keeps test copies on other addresses out of the numbers.
-const tracker = site ? `\n<script defer src="https://cloud.umami.is/script.js" data-website-id="${site}" data-domains="${domains}"></script>` : '';
+const tracker = site ? `\n<script defer src="https://cloud.umami.is/script.js" data-website-id="${site}" data-domains="${domains}" data-exclude-hash="true"${counts ? '' : ' data-auto-track="false"'}></script>` : '';
 // The Follow button appears once web.config.json names the Instagram account.
 const account = process.env.INSTAGRAM ?? instagram;
 if (account && !/^[\w.]{1,30}$/.test(account)) throw new Error('instagram in web.config.json is not a valid account name');
@@ -80,7 +82,7 @@ const front = await bundle({ entryPoints: ['src/site/home.js'], format: 'iife' }
 await writeFile('web/index.html', fill(await readFile('src/site/index.html', 'utf8'), '')
   .replace('<!--IG-->', account ? `<a class="insta" href="https://www.instagram.com/${account}/" target="_blank" rel="noopener" aria-label="Follow @${account} on Instagram">${camera}</a>` : '')
   .replace('<!--MAIL-->', talk)
-  .replace('<!--WEB-->', () => head + tracker)
+  .replace('<!--WEB-->', () => head + (counts ? tracker : ''))
   .replace(/<!--WORD:(.+?)-->/g, (_, words) => lettering(words).replace('<svg ', /[gpy]/.test(words) ? '<svg class="deep" ' : '<svg '))
   .replace('/*HOME*/', () => front));
 if (open) {

@@ -296,7 +296,8 @@ export class Aircraft {
     const slope = Math.hypot(groundHeight(x + 15, z) - groundHeight(x - 15, z),
       groundHeight(x, z + 15) - groundHeight(x, z - 15)) / 30;
     if (this.onGround) {
-      if (slope > 0.12 && this.speed > 8) this.#crash('Ran into rising ground');
+      // Paving is level in truth; a step there comes from the elevation data.
+      if (slope > 0.12 && this.speed > 8 && !this.isPaved()) this.#crash('Ran into rising ground');
       return;
     }
 
