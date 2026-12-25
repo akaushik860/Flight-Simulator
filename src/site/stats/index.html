@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Player numbers | Tiny Gamepad</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+:root { color-scheme: dark; --bg: #17122a; --card: #211a3a; --line: #3a3158; --text: #f4f1fb; --dim: #b5adcc; --sun: #ffc629; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif; }
+main { max-width: 940px; margin: 0 auto; padding: 28px max(18px, env(safe-area-inset-right)) 60px max(18px, env(safe-area-inset-left)); }
+h1 { margin: 0; font-size: 22px; } h2 { margin: 40px 0 12px; font-size: 18px; } p { margin: 0; } .dim { color: var(--dim); font-size: 14px; }
+form { max-width: 360px; margin-top: 24px; } label { display: block; margin-bottom: 6px; }
+input, button { font: inherit; border-radius: 8px; padding: 10px 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+input { width: 100%; font-size: 16px; } button { cursor: pointer; } form button { margin-top: 12px; background: var(--sun); color: #211a3a; border: 0; font-weight: 700; }
+:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+#now { margin: 26px 0 0; } #online { display: block; font-size: 76px; line-height: 1; font-weight: 700; }
+dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 0; } dl div { background: var(--card); border-radius: 10px; padding: 14px 16px; }
+dt { color: var(--dim); font-size: 14px; } dd { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.25; }
+#chart { position: relative; } #chart svg { display: block; width: 100%; height: auto; overflow: visible; } #chart text { fill: var(--dim); font-size: 12px; }
+#chart .bar { fill: var(--sun); } #chart g:hover .bar, #chart g:focus .bar { fill: #ffe08a; } #chart g { outline: none; }
+#tip { position: absolute; top: 0; transform: translateX(-50%); padding: 6px 10px; background: var(--text); color: #211a3a; border-radius: 6px; font-size: 14px; white-space: nowrap; pointer-events: none; }
+.scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; } th { color: var(--dim); font-weight: 500; font-size: 14px; } th:first-child, td:first-child { text-align: left; }
+#foot { margin-top: 32px; } #foot button { margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Clearfield Flight: player numbers</h1>
+  <form id="gate" hidden><label for="key">Password</label><input id="key" type="password" autocomplete="current-password" required><button>Show numbers</button></form>
+  <p id="note" role="status"></p>
+  <div id="all" hidden>
+    <p id="now"><strong id="online"></strong> playing now (estimate)</p>
+    <h2>Today</h2><dl id="today"></dl>
+    <h2>Flights started each hour, last 24 hours</h2><div id="chart"></div>
+    <h2>Day by day</h2><div class="scroll"><table id="days"></table></div>
+    <div id="foot" class="dim"><p>Days and hours are Indian time. The page updates every minute.</p><p id="used"></p><button id="forget">Forget password on this device</button></div>
+  </div>
+</main>
+<script>
+const SERVER = /*BOARD*/'';
+const $ = (id) => document.getElementById(id), num = (n) => (n ?? 0).toLocaleString('en-IN');
+const NAMES = [['opens', 'Game opened'], ['flights', 'Flights'], ['landings', 'Landings'], ['crashes', 'Crashes'], ['daily', 'Daily challenge'], ['boards', 'Leaderboard opened'], ['homes', 'Home button'], ['instas', 'Instagram']];
+const el = (tag, text, more = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '' }, more);
+const dayName = (t) => new Date(t * 864e5).toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+const clock = (t) => `${((t % 24) + 11) % 12 + 1} ${t % 24 < 12 ? 'AM' : 'PM'}`;
+let key = null, drawn = null;
+try { key = localStorage.getItem('stats-key'); } catch { /* Then it is asked for each time. */ }
+
+function chart(rows, last) {
+  const at = new Map(rows.map((r) => [r.t, r.flights])), hours = Array.from({ length: 24 }, (_, i) => last - 23 + i), W = Math.max(280, $('chart').clientWidth), H = 230, L = 44, B = 26, T = 34;
+  const most = Math.max(4, ...rows.map((r) => r.flights)), unit = 10 ** Math.floor(Math.log10(most)), step = [0.5, 1, 2, 5].map((m) => m * unit).find((s) => s >= 1 && most / s <= 4) ?? unit * 5, top = Math.ceil(most / step) * step;
+  const y = (v) => T + (H - T - B) * (1 - v / top), w = (W - L) / 24, box = $('chart');
+  const NS = 'http://www.w3.org/2000/svg', put = (tag, attrs, into, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; into.append(e); return e; };
+  const svg = document.createElementNS(NS, 'svg'), tip = el('div', '', { id: 'tip', hidden: true });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'Flights started in each of the last 24 hours');
+  for (let v = 0; v <= top; v += step) { put('line', { x1: L, x2: W, y1: y(v), y2: y(v), stroke: 'var(--line)' }, svg); put('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, svg, num(v)); }
+  hours.forEach((t, i) => {
+    const v = at.get(t) ?? 0, x = L + i * w, words = `${clock(t)} to ${clock(t + 1)}: ${num(v)}${t === last ? ' so far' : ''}`, g = put('g', { tabindex: 0, role: 'img', 'aria-label': words }, svg);
+    put('rect', { x, y: T, width: w, height: H - T - B, fill: 'transparent' }, g);
+    const h = y(0) - y(v), r = Math.min(4, h, w / 4), gap = w > 24 ? 4 : 1.5, a = x + gap, b = x + w - gap;
+    if (v) put('path', { class: 'bar', d: `M${a} ${y(0)}V${y(v) + r}Q${a} ${y(v)} ${a + r} ${y(v)}H${b - r}Q${b} ${y(v)} ${b} ${y(v) + r}V${y(0)}Z` }, g);
+    if (t % 4 === 0) put('text', { x: x + w / 2, y: H - 6, 'text-anchor': 'middle' }, svg, clock(t));
+    const show = () => { tip.textContent = words; tip.hidden = false; tip.style.left = `${Math.min(88, Math.max(12, (x + w / 2) / W * 100))}%`; }, hide = () => { tip.hidden = true; };
+    for (const e of ['pointerenter', 'focus']) g.addEventListener(e, show);
+    for (const e of ['pointerleave', 'blur']) g.addEventListener(e, hide);
+  });
+  box.replaceChildren(svg, tip);
+}
+
+async function load() {
+  let r = null, d = null;
+  try { r = await fetch(`${SERVER}/stats`, { method: 'POST', body: JSON.stringify({ key }) }); d = await r.json(); } catch { /* Said below. */ }
+  if (r?.status === 401) { key = null; try { localStorage.removeItem('stats-key'); } catch { /* Nothing was kept. */ } $('all').hidden = true; $('gate').hidden = false; $('note').textContent = 'That password is not right.'; return; }
+  if (!r?.ok) { $('note').textContent = r?.status === 503 && d?.error === 'not set up' ? 'The password is not set on the server yet.' : r?.status === 429 ? 'Too many tries. Wait a minute.' : 'The numbers could not be loaded. Trying again in a minute.'; if (!$('all').hidden || r?.status !== 429) return; $('gate').hidden = false; return; }
+  try { localStorage.setItem('stats-key', key); } catch { /* Asked again next time. */ }
+  $('note').textContent = ''; $('gate').hidden = true; $('all').hidden = false;
+  const today = d.days.find((x) => x.t === d.today) ?? {};
+  $('online').textContent = num(d.online);
+  $('today').replaceChildren(...NAMES.map(([k, name]) => { const box = el('div'); box.append(el('dt', name), el('dd', num(today[k]))); return box; }));
+  drawn = [d.hours, d.hour];
+  chart(...drawn);
+  const head = el('tr'); head.append(...['Day', ...NAMES.map((n) => n[1])].map((n) => el('th', n, { scope: 'col' })));
+  $('days').replaceChildren(head, ...[...d.days].reverse().map((x) => { const tr = el('tr'); tr.append(el('td', x.t === d.today ? 'Today' : dayName(x.t)), ...NAMES.map(([k]) => el('td', num(x[k])))); return tr; }));
+  $('used').textContent = `Messages counted since 5:30 AM: ${num(d.used)}. Counting pauses at ${num(d.most)} to keep the leaderboard safe.`;
+}
+$('gate').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value; $('key').value = ''; load(); });
+$('forget').addEventListener('click', () => { try { localStorage.removeItem('stats-key'); } catch { /* Nothing was kept. */ } location.reload(); });
+addEventListener('resize', () => { if (drawn) chart(...drawn); });
+setInterval(() => { if (key && !document.hidden && $('gate').hidden) load(); }, 60e3);
+document.addEventListener('visibilitychange', () => { if (key && !document.hidden && $('gate').hidden) load(); });
+if (key) load(); else $('gate').hidden = false;
+</script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 // The daily challenge leaderboard: a Cloudflare Worker with a D1 database bound as DB.
 // It keeps a nickname, a country and the best landing of each day, and nothing that says who someone is.
+// It also adds up how much the game is played, for the private page at /stats/ on our site. Those are totals
+// only: no ID, address or country goes with them.
 const ORIGINS = ['https://clearfield-flight.netlify.app', 'https://tinygamepad.com', 'https://www.tinygamepad.com', 'http://localhost:8124'];
 const TOP = 50, KEEP_DAYS = 30, FPM = 196.85;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -109,6 +111,46 @@ function tooFast(who, now, most = 20) {
   return ++r.n > most;
 }
 
+// What the game reports (src/stats.js). Every five minutes has one row of totals, so a message costs one write.
+const COUNTED = ['opens', 'flights', 'landings', 'crashes', 'daily', 'boards', 'homes', 'instas'];
+const SLOT = 300e3, PER_DAY = 864e5 / SLOT, BEAT = 120e3, IST = 66; // IST: slots between UTC and Indian time.
+// The free plan allows 100,000 requests and writes a day for everything here. Counting stops well before
+// that, so that it can never stop scores from being saved.
+const MOST = 60e3;
+let spent = { at: -Infinity, day: 0, n: 0 };
+async function full(db, now) {
+  if (now - spent.at > SLOT || now < spent.at || spent.day !== dayOf(now)) {
+    const from = dayOf(now) * PER_DAY;
+    const { n } = await db.prepare('SELECT COALESCE(SUM(messages), 0) AS n FROM activity WHERE slot >= ?').bind(from).first();
+    spent = { at: now, day: dayOf(now), n };
+  }
+  return spent.n >= MOST;
+}
+
+async function count(db, b, now) {
+  if (await full(db, now)) return { again: false };
+  // A message holds what one player did since the last one, so large numbers are not real.
+  const n = COUNTED.map((k) => (Number.isInteger(b[k]) ? clamp(b[k], 0, 20) : 0));
+  await db.prepare(`INSERT INTO activity (slot, messages, beats, ${COUNTED.join(', ')}) VALUES (?, 1, ?${', ?'.repeat(COUNTED.length)}) ON CONFLICT (slot) DO UPDATE SET messages = messages + 1, beats = beats + excluded.beats, ${COUNTED.map((k) => `${k} = ${k} + excluded.${k}`).join(', ')}`).bind(Math.floor(now / SLOT), b.beat ? 1 : 0, ...n).run();
+  spent.n++;
+  return { again: true };
+}
+
+// Totals by hour for a day and by day for a month, both in Indian time.
+let month = { at: -Infinity };
+async function activity(db, now) {
+  const slot = Math.floor(now / SLOT), sums = COUNTED.map((k) => `SUM(${k}) AS ${k}`).join(', ');
+  const by = async (size, from) => (await db.prepare(`SELECT (slot + ${IST}) / ${size} AS t, ${sums} FROM activity WHERE slot >= ? GROUP BY t ORDER BY t`).bind(from).all()).results;
+  const today = Math.floor((slot + IST) / PER_DAY), hour = Math.floor((slot + IST) / 12);
+  // The month is read again every ten minutes; today is always fresh.
+  if (now - month.at > 600e3 || now < month.at || month.today !== today) month = { at: now, today, rows: (await by(PER_DAY, (today - 29) * PER_DAY - IST)).filter((d) => d.t < today) };
+  const days = [...month.rows, ...await by(PER_DAY, today * PER_DAY - IST)];
+  // Every open game sends a beat each two minutes, so beats tell how many are open.
+  const { n } = await db.prepare('SELECT COALESCE(SUM(beats), 0) AS n FROM activity WHERE slot >= ?').bind(slot - 1).first();
+  const { m } = await db.prepare('SELECT COALESCE(SUM(messages), 0) AS m FROM activity WHERE slot >= ?').bind(dayOf(now) * PER_DAY).first();
+  return { online: Math.round(n * BEAT / (SLOT + now % SLOT)), today, hour, hours: await by(12, (hour - 23) * 12 - IST), days, used: m, most: MOST };
+}
+
 export async function handle(request, env, now = Date.now()) {
   const url = new URL(request.url), origin = request.headers.get('Origin'), known = ORIGINS.includes(origin);
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: {
@@ -123,10 +165,19 @@ export async function handle(request, env, now = Date.now()) {
   }
   if (request.method !== 'POST') return reply({ error: 'not found' }, 404);
   if (!known) return reply({ error: 'not allowed' }, 403);
-  if (tooFast(request.headers.get('CF-Connecting-IP') ?? '', now, 40)) return reply({ error: 'slow down' }, 429);
+  // Many phones share one address, so counting has a wide limit of its own and never uses up the leaderboard's.
+  const who = request.headers.get('CF-Connecting-IP') ?? '', path = url.pathname;
+  const [kind, most] = path === '/count' ? ['count ', 300] : path === '/stats' ? ['stats ', 10] : ['', 40];
+  if (tooFast(kind + who, now, most)) return reply({ error: 'slow down' }, 429);
   const text = await request.text();
   let b;
   try { b = text.length < 2000 && JSON.parse(text); } catch { b = null; }
+  if (path === '/count') return b && typeof b === 'object' ? reply(await count(db, b, now)) : reply({ error: 'bad request' }, 400);
+  if (path === '/stats') {
+    if (!env.STATS_KEY) return reply({ error: 'not set up' }, 503);
+    if (typeof b?.key !== 'string' || await hash(b.key) !== await hash(env.STATS_KEY)) return reply({ error: 'password' }, 401);
+    return reply(await activity(db, now));
+  }
   if (!b || typeof b.id !== 'string' || !/^[0-9a-f]{32}$/.test(b.id)) return reply({ error: 'bad request' }, 400);
   const player = await hash(b.id);
 

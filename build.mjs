@@ -86,6 +86,8 @@ await writeFile('web/index.html', fill(await readFile('src/site/index.html', 'ut
   .replace('<!--WEB-->', () => head('/') + (counts ? tracker : ''))
   .replace(/<!--WORD:(.+?)-->/g, (_, words) => lettering(words).replace('<svg ', /[gpy]/.test(words) ? '<svg class="deep" ' : '<svg '))
   .replace('/*HOME*/', () => front));
+// The private page with player numbers; it asks the leaderboard's server and needs a password.
+await writeFile('web/stats/index.html', (await readFile('web/stats/index.html', 'utf8')).replace("/*BOARD*/''", () => board));
 if (open) {
   await rm('web/robots.txt');
   await writeFile('web/_headers', (await readFile('web/_headers', 'utf8')).replace(/.*X-Robots-Tag.*\n/, ''));

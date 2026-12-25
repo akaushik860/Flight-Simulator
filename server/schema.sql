@@ -12,3 +12,18 @@ CREATE TABLE IF NOT EXISTS scores (
   PRIMARY KEY (day, player)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ranking ON scores (day, hidden, place, at);
+
+-- Totals of play for each five minutes: slot is the time in milliseconds divided by 300,000.
+CREATE TABLE IF NOT EXISTS activity (
+  slot INTEGER PRIMARY KEY,
+  messages INTEGER NOT NULL,
+  beats INTEGER NOT NULL,
+  opens INTEGER NOT NULL,
+  flights INTEGER NOT NULL,
+  landings INTEGER NOT NULL,
+  crashes INTEGER NOT NULL,
+  daily INTEGER NOT NULL,
+  boards INTEGER NOT NULL,
+  homes INTEGER NOT NULL,
+  instas INTEGER NOT NULL
+);
