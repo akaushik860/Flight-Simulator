@@ -22,6 +22,7 @@ import { challenge, dayOf, record, standing } from './daily.js';
 import { drawCard, cardText, SITE } from './card.js';
 import { load, save, arriving } from './store.js';
 import { Board } from './board.js';
+import { Updates } from './updates.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
 import { Shake } from './shake.js';
@@ -128,7 +129,8 @@ function show(id) {
   $('hud').hidden = id === 'menu' || id === 'loading';
   $('credit').hidden = !(world.scenery instanceof RealScenery);
   board.close();
-  if (id) $(id).querySelector(id === 'result' ? '[data-again]' : 'input, button')?.focus({ preventScroll: true });
+  updates.close(false);
+  if (id) $(id).querySelector(id === 'result' ? '[data-again]' : id === 'menu' ? '#dGo' : 'input, button')?.focus({ preventScroll: true });
   else document.activeElement?.blur();
 }
 
@@ -687,6 +689,8 @@ const board = new Board(BOARD, () => challenge(dayOf()), (rank) => {
   if (!trip?.words) return;
   trip.card = cardText({ ...trip.words, rank });
 });
+const updates = new Updates(() => board.close());
+$('bOpen').addEventListener('click', () => updates.close(false));
 function showDaily() {
   board.strip();
   const c = challenge(dayOf()), { best, streak } = standing(load('daily', null), c.day);

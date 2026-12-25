@@ -111,6 +111,12 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 @media (max-width: 959px) { #board { right: 50%; transform: translate(50%, -50%); } }
 .touch #board { inset: 0; transform: none; width: auto; height: auto; border-radius: 0; background: #0c1318; gap: 12px; padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .touch:not(.tall) #board { display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; } .touch:not(.tall) #board[hidden] { display: none; } .touch:not(.tall) #board .top { grid-column: 1 / 3; } .touch:not(.tall) #podium { grid-area: 3 / 1 / 5 / 2; align-self: end; } .touch:not(.tall) #board .seg { grid-area: 2 / 1; } .touch:not(.tall) #board .list { grid-area: 2 / 2 / 4 / 3; } .touch:not(.tall) #board .foot { grid-area: 4 / 2; } .touch:not(.tall) #bRemove { padding: 4px 0 0; min-height: 0; }
+/* The note about new updates, and its small window. */
+#uOpen { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; margin-bottom: 12px; padding: 8px 14px; border-radius: 6px; background: linear-gradient(100deg, #ffd65e, #ffa14a 55%, #ff7a6b); color: #211a3a; text-align: left; } #uOpen:hover { background: linear-gradient(100deg, #ffe07f, #ffb26b 55%, #ff9285); } #uOpen b { flex: 1; font-size: 17px; font-weight: 800; } #uOpen span { font-size: 14px; } #uDot { width: 9px; height: 9px; border-radius: 50%; background: #211a3a; } #uDot[hidden] { display: none; }
+#updates { position: fixed; z-index: 6; right: clamp(16px, 4vw, 60px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 20px 24px; background: #0c1318f7; border-radius: 8px; } #updates[hidden] { display: none; }
+#updates .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; } #updates h2 { margin: 0; font-size: 26px; } #uClose { width: 44px; height: 44px; padding: 0; flex: none; } #uClose svg { width: 16px; height: 16px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; }
+#uList { min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 0; } #uList li { padding: 8px 0; border-bottom: 1px solid #22303a; line-height: 1.4; } #uList li:last-child { border: 0; } #uList strong { display: block; font-size: 15px; } #uList span { font-size: 14px; color: var(--dim); } #uList:focus-visible { outline: 3px solid #fff; }
+@media (max-width: 959px) { #updates { right: 50%; transform: translate(50%, -50%); background: #0c1318; box-shadow: 0 0 0 100vmax #0009; } }
 .touch.tall #weather { padding-left: 9px; padding-right: 2px; }
 #by { margin: 14px 0 0; font-size: 13px; } #by a { color: var(--text); }
 #touch, .bytouch, #deck .slim { display: none; }
@@ -193,6 +199,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 </div>
 <section id="menu" class="sheet">
   <div class="head"><h1>Clearfield Flight</h1><!--HOME--></div>
+  <button id="uOpen" aria-expanded="false" aria-controls="updates"><i id="uDot" hidden></i><b>New updates</b><span>See what’s new</span></button>
   <div id="daily"><div><small>Daily challenge: <span id="dLevel"></span></small><strong id="dName"></strong><span id="dMore"></span></div><button id="dGo">Play</button></div>
   <button id="bOpen" aria-expanded="false" aria-controls="board" hidden><svg viewBox="0 0 26 18" aria-hidden="true"><path d="M2 16 1 4l6.5 5L13 1l5.5 8L25 4l-1 12z"/></svg><span id="bLead">Daily leaderboard</span><b>Leaderboard</b></button>
   <div class="seg" role="group" aria-label="Flight type"><button data-trip="free">Free flight</button><button data-trip="route">Airport to airport</button></div>
@@ -247,6 +254,10 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <ol id="podium" aria-label="Top 3"></ol>
   <div class="list"><p id="bNote" role="status"></p><ol id="ranks" start="4" aria-label="Ranks 4 to 50"></ol></div>
   <div class="foot"><ul id="mine" aria-label="Your rank"></ul><button id="bRemove" hidden>Remove me from the leaderboard</button></div>
+</section>
+<section id="updates" aria-labelledby="uTitle" hidden>
+  <div class="top"><h2 id="uTitle">New updates</h2><button id="uClose" aria-label="Close the updates"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2 2 14"/></svg></button></div>
+  <ul id="uList" tabindex="0" aria-labelledby="uTitle"></ul>
 </section>
 <dialog id="card" aria-label="Share your flight">
   <img id="cardPic" alt=""><div id="cardNote" role="status" hidden></div>
