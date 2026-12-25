@@ -52,7 +52,7 @@ function drive(code, ident, typeKey, steer) {
   return { phase: taxi.phase, worst, held };
 }
 
-for (const [code, ident, type] of [['VABB', '27', 'a320'], ['VABB', '09', 'b787'], ['KSFO', '28L', 'b737'], ['VAPO', '10', 'a320'], ['VOGO', '26', 'b737']]) {
+for (const [code, ident, type] of [['VABB', '27', 'a320'], ['VABB', '09', 'b787'], ['VABB', '27', 'a380'], ['KSFO', '28R', 'a380'], ['OMDB', '12L', 'a380'], ['KSFO', '28L', 'b737'], ['VAPO', '10', 'a320'], ['VOGO', '26', 'b737']]) {
   test(`automatic taxi: ${type} at ${code} to runway ${ident}`, () => {
     const r = drive(code, ident, type);
     assert.equal(r.phase, 'done');
@@ -61,7 +61,7 @@ for (const [code, ident, type] of [['VABB', '27', 'a320'], ['VABB', '09', 'b787'
 }
 
 test('pushback turns and moves smoothly from frame to frame', () => {
-  for (const [code, ident, typeKey] of [['VABB', '27', 'a320'], ['VABB', '09', 'b787'], ['KSFO', '28L', 'b737'], ['VAPO', '10', 'a320'], ['VOHS', '09R', 'a320']]) {
+  for (const [code, ident, typeKey] of [['VABB', '27', 'a320'], ['VABB', '09', 'b787'], ['KSFO', '28L', 'b737'], ['VAPO', '10', 'a320'], ['VOHS', '09R', 'a320'], ['VOHS', '09R', 'a380']]) {
     const type = TYPES[typeKey], { a, field: f } = field(code, 0), end = a.runways.flatMap((r) => r.ends).find((e) => e.ident === ident);
     const path = f.plan(end, type.span, type.length), craft = new Aircraft(), taxi = new Taxi(path, type, () => 0);
     taxi.place(craft);
@@ -94,7 +94,7 @@ test('a person with on and off keys can follow the line', () => {
   assert.ok(r.worst < 14, `strayed ${r.worst.toFixed(1)} m, held ${r.held}`);
 });
 
-for (const [code, ident, type, far] of [['VABB', '27', 'a320', 1700], ['VABB', '09', 'b787', 1900], ['KSFO', '28L', 'b737', 1500], ['VAPO', '10', 'a320', 1600], ['VOHS', '09R', 'a320', 2000], ['LOWI', '26', 'a320', 1300], ['NZQN', '23', 'a320', 1500], ['VAPO', '28', 'b737', 2450]]) {
+for (const [code, ident, type, far] of [['VABB', '27', 'a320', 1700], ['VABB', '27', 'a380', 2000], ['VOHS', '09R', 'a380', 2300], ['OMDB', '12L', 'a380', 2300], ['VABB', '09', 'b787', 1900], ['KSFO', '28L', 'b737', 1500], ['VAPO', '10', 'a320', 1600], ['VOHS', '09R', 'a320', 2000], ['LOWI', '26', 'a320', 1300], ['NZQN', '23', 'a320', 1500], ['VAPO', '28', 'b737', 2450]]) {
   test(`taxi to parking: ${type} at ${code} after landing on ${ident}`, () => {
     const T = TYPES[type], { a, paved, field: f } = field(code, 0), end = a.runways.flatMap((r) => r.ends).find((e) => e.ident === ident);
     const craft = new Aircraft();

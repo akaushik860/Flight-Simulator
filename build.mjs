@@ -77,8 +77,16 @@ const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 // Every page shows the studio's logo in the browser tab.
 // The old address and www serve the same pages; the canonical link tells search engines which one to list.
 const head = (path) => `${forward}<link rel="icon" href="/icon.svg" type="image/svg+xml">\n${open ? `<link rel="canonical" href="${home}${path}">` : '<meta name="robots" content="noindex, nofollow">'}`;
+// Lets phones keep the game on the home screen, where it opens without the browser's bars. Computers are not
+// told about it, so their browsers show no install button.
+const app = `
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clearfield">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/app-180.png">
+<script>if (matchMedia('(hover: none) and (pointer: coarse)').matches) document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href: '/flight.webmanifest' }));</script>`;
 await writeFile('web/clearfield-flight/index.html', page
-  .replace('<!--WEB-->', () => head('/clearfield-flight/') + tracker)
+  .replace('<!--WEB-->', () => head('/clearfield-flight/') + app + tracker)
   .replace('<script>/*BUNDLE*/</script>', '<script type="module" src="game.js"></script>')
   .replace('<p id="build" hidden></p>', open ? '' : `<p id="build">Test build ${stamp}</p>`)
   .replace(/^\/\/ .*\n/gm, ''));

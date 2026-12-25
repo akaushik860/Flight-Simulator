@@ -2,7 +2,7 @@
 // towers with a glazed cab, and metal hangars. `list` holds { kind, pts, base, h }.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { night, NOISE } from './conditions.js';
+import { night, ground, NOISE } from './conditions.js';
 import { hash } from './terrain.js';
 
 const inside = (pts, x, z) => {
@@ -54,8 +54,11 @@ const WALLS = {
     vec3 view = normalize(vEye), mirror = reflect(-view, normalize(vFace));
     float shine = .12 + .75 * pow(1. - abs(dot(view, normalize(vFace))), 3.);
     vec3 room = vec3(.035, .06, .075) + .05 * lh(floor(g / vec2(3., 1.))) + .05 * smoothstep(.55, .95, f.y);
-    vec3 sky = mix(vec3(.42, .5, .56), vec3(.2, .36, .55), clamp(mirror.y * 1.4 + .25 * lh(floor(g)), 0., 1.));
-    vec3 c = mix(mix(room, sky, shine + .16), vec3(.62, .66, .69), frame);
+    vec3 sky = mix(uSky * .85, uHigh * 1.3 + .06, clamp(mirror.y * 1.4 + .25 * lh(floor(g)), 0., 1.));
+    // Panes are never quite even, so clouds and sun wobble in them.
+    vec3 pane = normalize(mirror + (vec3(lh(floor(g)), lh(floor(g) + 3.), lh(floor(g) + 7.)) - .5) * .06);
+    sky += .3 * uSky * smoothstep(.52, .75, ln(mirror.xz / max(mirror.y + .25, .1) * 2.4 + vSpot.xz / 90.)) + uShine * pow(max(dot(pane, uSun), 0.), 160.) * 2.;
+    vec3 c = mix(mix(room, sky, shine + .2), vec3(.62, .66, .69), frame);
     c = mix(c, vec3(.2, .22, .24), step(vLevel.x, .7));
     c = mix(vec3(.8, .82, .83), c, step(1.7, vLevel.y));
     diffuseColor.rgb = c;
@@ -71,12 +74,12 @@ const WALLS = {
 function wall(kind, color) {
   const m = new THREE.MeshLambertMaterial({ color });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uNight = night;
+    Object.assign(sh.uniforms, { uNight: night, uSky: ground.sky, uHigh: ground.high, uSun: ground.sun, uShine: ground.shine });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 level; varying vec2 vLevel; varying vec3 vSpot, vFace, vEye;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLevel = level; vFace = mat3(modelMatrix) * normal; vSpot = (modelMatrix * vec4(position, 1.)).xyz; vEye = cameraPosition - vSpot;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uNight; varying vec2 vLevel; varying vec3 vSpot, vFace, vEye; float lit = 0.;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nuniform float uNight; uniform vec3 uSky, uHigh, uSun, uShine; varying vec2 vLevel; varying vec3 vSpot, vFace, vEye; float lit = 0.;\n${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vFace.y) < .5) { float s = dot(vSpot.xz, normalize(vec2(-vFace.z, vFace.x))); ${WALLS[kind]} }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .78, .5) * lit * uNight * 1.15;');

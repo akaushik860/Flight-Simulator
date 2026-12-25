@@ -3,15 +3,19 @@
 import { load, save } from './store.js';
 import { SmallWindow } from './window.js';
 
-const LATEST = 2;
+const LATEST = 4;
 export const UPDATES = [
+  ['Fly the A380 class', 'Two decks, four engines and 22 wheels. It is heavy: start your flare early and turn gently.'],
+  ['Better looking planes', 'Shinier paint that mirrors the sky, panel lines, sharper windows, detailed wings, engines and landing gear.'],
+  ['Full screen on phones', 'Hold the phone sideways and tap Full screen in the menu or while paused.'],
+  ['Better airports', 'Airport fences, runway signs, windsocks, patrol cars, car parks and more ground vehicles.'],
+  ['Real runway surface', 'Cracks, tyre marks and paved edges. Rain leaves it wet and shiny, and grass grows beside it.'],
   ['New sky and clouds', 'Fuller clouds lit by the sun, better sunsets and high thin cloud.'],
   ['Graphics choice', 'Low, Medium or High. Find it in the new Settings, with music, difficulty and pace.'],
   ['More daily challenges', 'Take-offs, go-arounds and turbulence, as well as landings.'],
   ['Four new aircraft', 'A321, ATR 72, a charter propeller plane and a private jet.'],
   ['Difficulty levels', 'Easy, Medium, Hard and Legend. Hard and Legend add a real crosswind.'],
   ['Engine sounds', 'Airliners, the 787, private jets and propeller planes now sound different.'],
-  ['A new look', 'Redrawn aircraft, terminals, towers, houses, trees and runways.'],
   ['Reset view', 'On phones, one tap brings the normal view back.'],
 ];
 

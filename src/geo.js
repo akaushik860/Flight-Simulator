@@ -300,6 +300,12 @@ export class RealGround {
     return false;
   };
 
+  // Inside an airport's fence.
+  isFenced = (x, z) => {
+    for (const l of this.layouts.values()) if (l.within?.(x, z)) return true;
+    return false;
+  };
+
   hitsBuilding = (x, y, z) => {
     for (const l of this.layouts.values()) if (l.hits(x, y, z)) return true;
     return false;

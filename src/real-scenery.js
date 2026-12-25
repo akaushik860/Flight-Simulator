@@ -200,11 +200,11 @@ class Layout {
     if (!items.some((i) => i.kind === 'taxiway')) { items = inventLayout(a, a.runways[this.s.prefer?.[a.code] ?? -1]); this.invented = true; }
     this.#paving(items);
     this.#structures(items);
-    ground.layouts.set(a.code, this);
     const height = (x, z) => ground.height(x, z);
     this.field = new Airfield(a, items, (x, z) => this.paved(x, z));
-    this.ramp = new Ramp(this.field, height, a.city || a.name);
+    this.ramp = new Ramp(this.field, height, a.city || a.name, { drop: 0.7, dry: (x, z) => !ground.isWater(x, z) });
     this.group.add(this.ramp.group);
+    ground.layouts.set(a.code, this);
   }
 
   async #fetch(radius) {
@@ -327,6 +327,8 @@ class Layout {
 
   paved(x, z) { return !!this.mask?.(x, z); }
 
+  within(x, z) { return !!this.ramp?.airside.edge.inside(x, z); }
+
   hits(x, y, z) {
     return this.buildings.some((b) => {
       if (y > b.top + 2 || x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) return false;
@@ -364,6 +366,7 @@ export class RealScenery {
     this.built = 0;
     this.above = 0;
     this.nextSurvey = 0;
+    this.drop = 0.7 + 0.2;
     this.fog = [14000, 90000];
     this.cloudBase = this.ground.airport.elev;
   }
@@ -407,6 +410,18 @@ export class RealScenery {
     }
     const i = Math.min(127, Math.floor((x - best.x0) / best.size * 128)), j = Math.min(127, Math.floor((z - best.z0) / best.size * 128)), o = (j * 128 + i) * 4;
     return [best.pixels[o], best.pixels[o + 1], best.pixels[o + 2]];
+  }
+
+  // For grass: the ground's colour as it is drawn, and how thickly it grows. Null until the picture is there.
+  tone(x, z, out) {
+    const p = this.pixelAt(x, z);
+    if (!p) return null;
+    const [red, green, blue] = p, wide = Math.max(red, green, blue) - Math.min(red, green, blue);
+    out.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace);
+    const grey = out.r * 0.3 + out.g * 0.6 + out.b * 0.1;
+    for (const k of ['r', 'g', 'b']) out[k] = Math.max(0, grey + (out[k] - grey) * 0.82) ** 0.74 * 1.1;
+    if (red + green + blue > 480 || blue > green + 4) return 0;
+    return green >= red ? 1 : wide > 22 ? 0.5 : 0.22;
   }
 
   recentre(lat, lon) {

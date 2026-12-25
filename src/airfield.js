@@ -33,7 +33,7 @@ export function inventLayout(airport, prefer = null) {
   }, 0);
   const side = blocked(1) <= blocked(-1) ? 1 : -1;
   const small = rw.len < 1700, T = small ? 110 : 170, L = rw.len, mid = L / 2, half = Math.min(small ? 130 : 330, L * 0.3);
-  const p = (s, c) => at(s, c * side), items = [];
+  const p = (s, c) => at(s, c * side), items = Object.assign([], { few: true });
   const line = (width, ...pts) => {
     // Points every 40 m, so taxiways join wherever they cross.
     const out = [];
@@ -44,12 +44,12 @@ export function inventLayout(airport, prefer = null) {
     });
     items.push({ kind: 'taxiway', width, pts: out });
   };
-  const stops = [40, L * 0.3, mid, L * 0.7, L - 40], lane = T + 95;
+  const stops = [40, L * 0.3, mid, L * 0.7, L - 40], lane = T + 95, room = L > 2700 ? 26 : 0;
   line(23, ...stops.map((s) => [s, T]));
   for (const s of stops) line(23, [s, T], [s, 0]);
   line(20, [mid - half, T], [mid - half, lane], [mid, lane], [mid + half, lane], [mid + half, T]);
-  items.push({ kind: 'apron', pts: [p(mid - half - 40, T + 40), p(mid + half + 40, T + 40), p(mid + half + 40, lane + 130), p(mid - half - 40, lane + 130)] });
-  const wall = lane + 92, deep = small ? 26 : 48, w = half * (small ? 0.5 : 0.82);
+  items.push({ kind: 'apron', pts: [p(mid - half - 40, T + 40), p(mid + half + 40, T + 40), p(mid + half + 40, lane + room + 130), p(mid - half - 40, lane + room + 130)] });
+  const wall = lane + room + 92, deep = small ? 26 : 48, w = half * (small ? 0.5 : 0.82);
   items.push({ kind: 'terminal', height: small ? 9 : 17, pts: [p(mid - w, wall), p(mid + w, wall), p(mid + w, wall + deep), p(mid - w, wall + deep)] });
   items.push({ kind: 'tower', height: small ? 22 : 46, pts: [p(mid + half + 20, wall + 30)] });
   if (!small) for (const k of [0, 1]) items.push({ kind: 'hangar', height: 16, pts: [p(mid - half - 20 - k * 90, wall), p(mid - half + 45 - k * 90, wall), p(mid - half + 45 - k * 90, wall + 60), p(mid - half - 20 - k * 90, wall + 60)] });
@@ -139,8 +139,10 @@ export class Airfield {
   }
 
   #fit(walls, out, gate) {
-    // Wide-body stands first at a few places, then narrow-body ones.
-    for (const [len, span, max] of [[63, 60, 5], [40, 36, 60]]) {
+    // A stand for the largest aircraft first, where a runway is long enough for them, then a few
+    // wide-body ones and the narrow-body ones.
+    const giants = this.airport.runways.some((rw) => rw.len > 2400) ? 1 : 0, few = this.items.few;
+    for (const [len, span, max] of [[74, 80, giants], [63, 60, few ? 2 : 5], [40, 36, 60]]) {
       let n = 0;
       for (const w of walls) {
         if (n >= max || out.length > 70) break;

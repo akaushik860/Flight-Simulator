@@ -26,6 +26,7 @@ import { Board, report } from './board.js';
 import { Updates } from './updates.js';
 import { SmallWindow } from './window.js';
 import { GRAPHICS, gfx, useGraphics, firstPick, gpuName } from './graphics.js';
+import { Screen } from './screen.js';
 import { Glow } from './glow.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
@@ -51,7 +52,7 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 250000);
 const world = new World(scene);
 world.setScenery(new ClearfieldScenery());
 const index = new AirportIndex(airportRows);
-setEnvironment(renderer);
+setEnvironment(renderer, world.time);
 let plane = null;
 let cabin = null;
 function setPlane(type, livery) {
@@ -106,7 +107,8 @@ function resize() {
   document.body.classList.toggle('tall', innerHeight > innerWidth);
   camera.updateProjectionMatrix();
 }
-addEventListener('resize', resize);
+let turning = null;
+addEventListener('resize', () => { resize(); turning?.check(); });
 resize();
 
 const keys = new Set();
@@ -210,8 +212,10 @@ const CLIMB = 14000, ARRIVAL = 22000;
 
 // Cabin windows and paint follow the light outside.
 let lit = -1;
+let mirrored = null;
 function relight() {
   lit = night.value;
+  if (mirrored !== world.time) setEnvironment(renderer, mirrored = world.time);
   plane.userData.light(lit, world.time.shine);
   lightTraffic(lit, world.time.shine);
 }
@@ -487,6 +491,8 @@ function resume() {
   touch.release();
   stayAwake();
   show(null);
+  // Never fly on behind the request to turn the phone.
+  if (turning?.asking) setPaused(true);
 }
 
 // A phone would otherwise dim its screen while the autopilot flies.
@@ -519,7 +525,7 @@ function startEngines() {
 
 function pushBack() {
   if (taxi.engines === 'on') return taxi.push();
-  say(taxi.engines === 'off' ? by('Press E to start the engines first', 'Tap Start engines first') : craft.type.single ? 'Wait until the engine is running' : 'Wait until both engines are running', 3);
+  say(taxi.engines === 'off' ? by('Press E to start the engines first', 'Tap Start engines first') : craft.type.single ? 'Wait until the engine is running' : craft.type.engine.outer ? 'Wait until all engines are running' : 'Wait until both engines are running', 3);
 }
 
 function toggleAutopilot() {
@@ -1059,6 +1065,7 @@ function traffic(dt) {
     const { airport } = l.field;
     if (Math.hypot(airport.x - craft.pos.x, airport.z - craft.pos.z) > 25000) continue;
     l.ramp.update(dt, player);
+    l.ramp.airside.blow(craft.wind.x, craft.wind.z);
     if (state === 'fly' && craft.agl < 30 && !(taxi && taxi.phase !== 'taxi') && l.ramp.traffic.hit(craft, craft.type)) craft.crashed = 'Hit another aircraft';
   }
   if (!taxi || taxi.phase !== 'taxi' || taxi.arrival) return;
@@ -1388,6 +1395,8 @@ function setGraphics(level) {
   useGraphics(level, phone);
   save('graphics', level);
   world.setGraphics();
+  // The paint is drawn sharper on higher levels.
+  dress();
   if (!gfx.glow) glow.dispose();
   quality = Math.min(devicePixelRatio, gfx.dots);
   Object.assign(pace, { sum: 0, n: 0, before: 0, locked: false });
@@ -1501,6 +1510,7 @@ const radar = () => (choice.weather === 'changing' ? sky.cells : []);
 
 world.update(craft.pos, camera, 30);
 setTouch(phone);
+turning = new Screen(() => setPaused(true));
 if (document.fullscreenEnabled) {
   $('full').hidden = false;
   $('full').addEventListener('click', async () => {

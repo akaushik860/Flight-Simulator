@@ -1,11 +1,15 @@
+import { Color, Vector3 } from 'three';
+
 // Time of day and weather presets, and shader pieces that react to darkness.
 // `band` is the light low in the sky on the sun's side, `mid` the colour halfway up, `under` a cloud's shaded side.
 export const night = { value: 0 };
+// Shared by paving and glass: detail level, how wet the ground is, the sky they mirror and the sun.
+export const ground = { fine: { value: 0 }, wet: { value: 0 }, sky: { value: new Color(0.5, 0.65, 0.77) }, high: { value: new Color(0.03, 0.16, 0.45) }, sun: { value: new Vector3(0, 1, 0) }, shine: { value: new Color(0, 0, 0) } };
 
 export const TIMES = {
   day: { name: 'Day', sun: [-0.55, 0.62, 0.45], light: 0xfff0d8, power: 2.6, above: 0xcfe4f7, below: 0x72775a, fill: 1.5, haze: 0xbdd3e4, zenith: 0x2f6fb4, glow: 0xffd999, disc: 1, cloud: 0xffffff, under: 0x8ea3bb, band: 0xf3ead6, mid: 0x7fb0dc, grey: 0x909ba3, night: 0, stars: 0, exposure: 1.05, shine: 1 },
-  evening: { name: 'Evening', sun: [-0.86, 0.13, -0.42], light: 0xff9a52, power: 2.5, above: 0x9a92c4, below: 0x8a6e5c, fill: 1.45, haze: 0xe2a27c, zenith: 0x3a4a86, glow: 0xff8a3c, disc: 1.6, cloud: 0xffbf94, under: 0x7d6a86, band: 0xff9440, mid: 0xa98a9c, grey: 0x6f666e, night: 0.45, stars: 0, exposure: 1.05, shine: 0.6 },
-  night: { name: 'Night', sun: [0.42, 0.6, -0.55], light: 0x9fb6e6, power: 0.34, above: 0x33436b, below: 0x1a1d26, fill: 0.5, haze: 0x141d33, zenith: 0x050914, glow: 0xb9c8ee, disc: 0.45, cloud: 0x2f3a54, under: 0x10151f, band: 0x243456, mid: 0x0c1426, grey: 0x10151d, night: 1, stars: 1, exposure: 1.25, shine: 0.09 },
+  evening: { name: 'Evening', sun: [-0.86, 0.13, -0.42], light: 0xff9a52, power: 2.5, above: 0x9a92c4, below: 0x8a6e5c, fill: 1.45, haze: 0xe2a27c, zenith: 0x3a4a86, glow: 0xff8a3c, disc: 1.6, cloud: 0xffbf94, under: 0x7d6a86, band: 0xff9440, mid: 0xa98a9c, grey: 0x6f666e, night: 0.45, stars: 0, exposure: 1.05, shine: 0.85 },
+  night: { name: 'Night', sun: [0.42, 0.6, -0.55], light: 0x9fb6e6, power: 0.34, above: 0x33436b, below: 0x1a1d26, fill: 0.5, haze: 0x141d33, zenith: 0x050914, glow: 0xb9c8ee, disc: 0.45, cloud: 0x2f3a54, under: 0x10151f, band: 0x243456, mid: 0x0c1426, grey: 0x10151d, night: 1, stars: 1, exposure: 1.25, shine: 2.4 },
 };
 
 // `cover` is how closed the cloud layer is; fog distances are in metres.
@@ -40,23 +44,59 @@ const WEAR = {
     float joint = max(1. - smoothstep(.012, .012 + sw.x, min(sf.x, 1. - sf.x)), 1. - smoothstep(.012, .012 + sw.y, min(sf.y, 1. - sf.y))) * (1. - smoothstep(.12, .5, max(sw.x, sw.y)));
     float stain = smoothstep(.62, .9, ln(vSpot.xz / 9.)) * .16 + smoothstep(.7, .95, ln(vSpot.xz / 2.3 + 40.)) * .1;
     float slab = (1. - .3 * joint) * (1. - stain) * (.95 + .1 * lh(floor(sl)));`,
-  tar: `float tar = .88 + .12 * ln(vSpot.xz / 17.) + .1 * ln(vSpot.xz / 3.1) + (lh(floor(vSpot.xz * 14.)) - .5) * .16 * (1. - smoothstep(25., 110., wd));`,
+  tar: `float tar = .88 + .12 * ln(vSpot.xz / 17.) + .1 * ln(vSpot.xz / 3.1) + (lh(floor(vSpot.xz * 14.)) - .5) * .16 * (1. - smoothstep(25., 110., wd));
+    vec2 dv = fwidth(vSpot.xz);
+    if (uFine > .5 && wd < 260.) {
+      // Fine stones close by, patches of newer tar, and cracks filled with it.
+      tar += (lh(floor(vSpot.xz * 41.)) - .5) * .22 * (1. - smoothstep(6., 26., wd));
+      // Cracks run mostly straight across or along, wander a little and stop after some metres.
+      vec2 way = vSpot.xz + (vec2(ln(vSpot.xz / 2.1 + 9.), ln(vSpot.xz / 2.1 + 57.)) - .5) * 1.1;
+      if (uFine > 1.5 && wd < 70.) way += (vec2(ln(vSpot.xz / .45), ln(vSpot.xz / .45 + 33.)) - .5) * .16;
+      vec2 cg = way / vec2(7.5, 11.), cd = abs(fract(cg) - .5) * vec2(7.5, 11.), cw = dv + .004;
+      vec2 on = vec2(step(.62, lh(vec2(floor(cg.x), floor(way.y / 23.)))), step(.6, lh(vec2(floor(way.x / 13.) + 40., floor(cg.y)))));
+      vec2 ck = (1. - smoothstep(vec2(.008), .008 + cw, cd)) * on;
+      tar *= 1. - max(ck.x, ck.y) * .42 * (1. - smoothstep(60., 260., wd));
+      vec2 pc = floor(vSpot.xz / vec2(9., 16.)), pf = abs(fract(vSpot.xz / vec2(9., 16.)) - .5);
+      tar *= 1. - .14 * step(.93, lh(pc + 5.)) * step(max(pf.x, pf.y), .42) * (1. - smoothstep(120., 255., wd));
+    }`,
 };
 const WEARS = {
   asphalt: `${WEAR.tar} diffuseColor.rgb *= tar;`,
+  // Laid in lanes with a seam between them; the edge crumbles into the grass.
+  shoulder: `${WEAR.tar} diffuseColor.rgb *= tar; diffuseColor.a *= smoothstep(0., .35, vMapUv.x - ln(vSpot.xz / 1.7) * .45);`,
+  runway: `${WEAR.tar}
+    if (uFine > .5) {
+      float lane = vMapUv.x * 6., seam = 1. - smoothstep(.006, .006 + fwidth(lane) * 1.3, min(fract(lane), 1. - fract(lane)));
+      tar *= (1. - seam * .3 * (1. - smoothstep(120., 700., wd))) * (.95 + .1 * lh(vec2(floor(lane), floor(vMapUv.y * 40.))));
+    }
+    diffuseColor.rgb *= tar;`,
   concrete: `${WEAR.slabs} diffuseColor.rgb *= slab;`,
   mixed: `${WEAR.tar}${WEAR.slabs} diffuseColor.rgb *= mix(tar, slab, smoothstep(.15, .22, diffuseColor.g));`,
   grass: `float blade = (ln(vSpot.xz * 2.2) - .5) * (1. - smoothstep(40., 260., wd)), tuft = (ln(vSpot.xz / 4.) - .5) * (1. - smoothstep(200., 1400., wd)), patchy = ln(vSpot.xz / 37.) - .5;
     diffuseColor.rgb *= 1. + blade * .34 + tuft * .28 + patchy * .3;
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.16, 1.02, .72), smoothstep(.0, .4, patchy + tuft * .5) * .6);`,
 };
+// Rain leaves a film that darkens paving and, seen from low down, mirrors the sky; puddles gather in dips.
+const WET = `if (uWet > .01) {
+      vec3 eye = normalize(cameraPosition - vSpot);
+      float pud = uFine > .5 ? smoothstep(.5, .66, ln(vSpot.xz / 8.) * .62 + ln(vSpot.xz / 2.3 + 31.) * .38) : .3, film = uWet * (.4 + .6 * pud);
+      vec2 rip = vec2(0.);
+      if (uFine > 1.5) rip = (vec2(ln(vSpot.xz * 1.7 + uWet * 3.), ln(vSpot.xz * 1.7 + 71.)) - .5) * .05 * (1. - pud * .7);
+      vec3 back = reflect(-eye, normalize(vec3(rip.x, 1., rip.y)));
+      float flatly = pow(1. - clamp(eye.y, 0., 1.), 5.);
+      outgoingLight *= 1. - .5 * film;
+      outgoingLight = mix(outgoingLight, mix(uSky, uHigh, clamp(back.y * 1.6, 0., 1.)) * .8, (.03 + .8 * flatly) * film);
+      outgoingLight += uShine * pow(max(dot(back, uSun), 0.), 90.) * film;
+    }`;
 export function worn(material, kind) {
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uFine: ground.fine, uWet: ground.wet, uSky: ground.sky, uHigh: ground.high, uSun: ground.sun, uShine: ground.shine });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSpot;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = (modelMatrix * vec4(position, 1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vSpot;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSpot; uniform float uFine, uWet; uniform vec3 uSky, uHigh, uSun, uShine;\n${NOISE}`)
+      .replace('#include <opaque_fragment>', `${kind === 'grass' ? '' : WET}\n#include <opaque_fragment>`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nfloat wd = length(vViewPosition); ${WEARS[kind]}`);
   };
   material.customProgramCacheKey = () => `worn ${kind}`;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { litWindows, night } from './conditions.js';
 import { Traffic } from './traffic.js';
+import { Airside } from './airside.js';
 import { hash } from './terrain.js';
 
 const tint = (g, hex) => {
@@ -22,6 +23,10 @@ const KITS = {
   catering: () => mergeGeometries([box(2.3, 2, 1.9, 0, 1.5, -3.4, 0xf4f4f1), box(2.1, 0.8, 0.1, 0, 1.9, -4.36, 0x1c2a35), box(2.4, 2.4, 5.2, 0, 3.6, 0.4, 0xf7f8f8), box(2.44, 0.4, 5.22, 0, 3.4, 0.4, 0x2f7f86), box(0.2, 2.4, 0.2, 0.8, 1.6, -0.8, 0x59626a), box(0.2, 2.4, 0.2, -0.8, 1.6, 1.6, 0x59626a), box(2.2, 0.3, 7, 0, 0.75, -0.5, 0x30363b), ...wheels(2.2, [-3.3, 2], 0.5)]),
   bus: () => mergeGeometries([box(2.9, 2.5, 12, 0, 1.65, 0, 0xf3f4f3), box(2.94, 1, 11, 0, 2, 0, 0x1d2a34), box(2.94, 0.3, 12.04, 0, 0.75, 0, 0x2a6fb0), ...wheels(2.8, [-4, 4], 0.5)]),
   stairs: () => mergeGeometries([box(2, 0.5, 5.4, 0, 0.7, 0.8, 0xe6b52e), ...wheels(2, [-1, 2.8], 0.4), ...Array.from({ length: 11 }, (_, i) => box(1.5, 0.12, 0.5, 0, 0.95 + i * 0.24, 2.9 - i * 0.44, 0xb9c0c5)), box(1.5, 0.1, 1.4, 0, 3.55, -2.4, 0xb9c0c5)]),
+  tug: () => mergeGeometries([box(2.6, 0.95, 5.6, 0, 0.85, 0, 0xe6b52e), box(2.62, 0.25, 5.62, 0, 0.55, 0, 0x23282c), box(1.5, 0.85, 1.5, 0, 1.7, -1.4, 0x1c2a35), box(1.6, 0.08, 1.7, 0, 2.16, -1.4, 0xf2f2ee), box(0.5, 0.16, 0.2, 0, 2.28, -1.4, 0xff9a1c), ...wheels(2.6, [-1.8, 1.8], 0.55)]),
+  belt: () => mergeGeometries([box(1.8, 0.6, 5, 0, 0.75, 0.4, 0xf0f0ea), box(0.8, 0.9, 1.1, -0.4, 1.4, 1.8, 0x1c2a35), tint(new THREE.BoxGeometry(0.9, 0.16, 8).rotateX(0.24).translate(0.35, 1.9, -0.8), 0x2a2f33), tint(new THREE.BoxGeometry(1.05, 0.1, 8.1).rotateX(0.24).translate(0.35, 1.76, -0.8), 0xd7a92c), ...wheels(1.8, [-1.2, 2], 0.38)]),
+  power: () => mergeGeometries([box(1.5, 1.15, 2.7, 0, 1, 0, 0x3f7fb5), box(1.52, 0.4, 2, 0, 1.1, 0, 0x20303c), box(0.1, 0.1, 1.6, 0, 0.5, -2, 0x23282c), ...wheels(1.5, [-0.8, 0.8], 0.3)]),
+  cones: () => mergeGeometries([[-1, 0], [1, 0], [0, 1.6]].flatMap(([x, z]) => [tint(new THREE.ConeGeometry(0.2, 0.7, 8).translate(x, 0.38, z), 0xf0641e), box(0.42, 0.05, 0.42, x, 0.03, z, 0x22262a)])),
   staff: () => mergeGeometries([box(0.36, 0.8, 0.24, 0, 0.42, 0, 0x26303c), box(0.46, 0.62, 0.28, 0, 1.12, 0, 0xc8f02c), box(0.48, 0.09, 0.3, 0, 1.05, 0, 0xf1f1f1), tint(new THREE.SphereGeometry(0.13, 8, 6).translate(0, 1.58, 0), 0x9c6b4a), tint(new THREE.SphereGeometry(0.14, 8, 4, 0, 6.3, 0, 1.4).translate(0, 1.62, 0), 0xf2b31b)]),
   mast: () => mergeGeometries([tint(new THREE.CylinderGeometry(0.16, 0.34, 24, 8).translate(0, 12, 0), 0x9aa3a9), box(3.4, 0.5, 0.5, 0, 24, 0, 0x767f86)]),
   chocks: () => mergeGeometries([box(0.3, 0.25, 0.3, -0.6, 0.12, 0, 0xf0c419), box(0.3, 0.25, 0.3, 0.6, 0.12, 0, 0xf0c419)]),
@@ -32,7 +37,7 @@ export function jetBridge(stand, type) {
   const g = new THREE.Group(), nose = stand.len / 2 - 1 - (stand.len - type.length) / 2;
   // The door: just behind the nose on the left; the wall root is further left.
   const f = (stand.len - type.length) / 2 - 1 + type.length / 2 - type.length * 0.135, door = [-type.radius - 0.9, -f];
-  const wall = [-15, -(stand.len / 2 + 9)], dx = door[0] - wall[0], dz = door[1] - wall[1], len = Math.hypot(dx, dz), h = 3.4 + type.radius * 0.05;
+  const wall = [-15, -(stand.len / 2 + 9)], dx = door[0] - wall[0], dz = door[1] - wall[1], len = Math.hypot(dx, dz), h = 3.4 + type.radius * 0.05 + (type.tall ? 1.3 : 0);
   const arm = new THREE.Group();
   arm.position.set(wall[0], 0, wall[1]);
   arm.rotation.y = Math.atan2(dx, dz);
@@ -48,12 +53,15 @@ export function jetBridge(stand, type) {
 }
 
 export class Ramp {
-  constructor(field, height, name) {
+  // `land` tells the airside how the ground beside the paving is drawn and where it is dry.
+  constructor(field, height, name, land) {
     this.field = field;
     this.height = height;
     this.group = new THREE.Group();
     this.traffic = new Traffic(field, height);
     this.group.add(this.traffic.group);
+    this.airside = new Airside(field, height, land);
+    this.group.add(this.airside.group);
     this.#paint();
     if (name) this.#sign(name);
   }
@@ -141,6 +149,8 @@ export class Ramp {
       if (a > 0.35 && !own) place('fuel', s, -1, wing * 0.62, 0.05);
       if (a > 0.55) place('catering', s, own ? L - 2 : -L * 0.42, own ? wing - 1 : type.radius + 6, own ? 0 : Math.PI / 2);
       if (!s.gate && a < 0.5) place('bus', s, L + 1, -9, Math.PI / 2);
+      if (!own && !type.small) { place('tug', s, L + 3.5, a > 0.5 ? 6 : -6, a > 0.5 ? 1.5 : -1.4); if (a > 0.2) place('belt', s, L - type.length * 0.27, type.radius + 5.2, Math.PI / 2); if (a < 0.7) place('power', s, L - 3.5, 4.2, 0.4); }
+      if (!own) { place('cones', s, 2, wing + 0.8, 0); place('cones', s, 2, -wing - 0.8, Math.PI); }
       if (!own) place('chocks', s, L - type.noseGear - 2.4, 0, 0);
       place('staff', s, L + 1.5, own ? 3 : 1.5, Math.PI); place('staff', s, L - 9, wing * 0.45, a * 6); if (a > 0.3) place('staff', s, L - type.length * 0.3, type.radius + 3.4, a * 9);
     });
@@ -159,13 +169,13 @@ export class Ramp {
       this.kit.add(b);
     }
     // Floodlight heads glow after dark and brighten the apron below them.
-    const p = put.mast.flatMap(([x, y, z]) => [x, y + 24, z]);
+    const p = put.mast.flatMap(([x, y, z]) => [x, y + 24.7, z]);
     if (p.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
       this.flood = new THREE.Points(g, new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, color: 0xffe9c4, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       this.kit.add(this.flood);
-      const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(110, 110).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: pool(), color: 0xffd9a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), put.mast.length);
+      const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(150, 150).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: pool(), color: 0xffd9a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), put.mast.length);
       lit.forEach((s, i) => pools.setMatrixAt(i, m.compose(new THREE.Vector3(s.x, this.height(s.x, s.z) + 0.2, s.z), q.setFromAxisAngle(up, 0), one)));
       pools.renderOrder = 4;
       this.pools = pools;
@@ -190,12 +200,13 @@ export class Ramp {
   }
 
   update(dt, player) {
+    this.airside.update(dt);
     const was = this.traffic.ready;
     this.traffic.update(dt, player);
     if (!was && this.traffic.ready) this.furnish();
     if (this.flood) {
       this.flood.visible = this.pools.visible = night.value > 0.15;
-      this.pools.material.opacity = night.value * 0.34;
+      this.pools.material.opacity = night.value * 0.62;
       this.flood.material.opacity = night.value;
     }
   }

@@ -1,7 +1,8 @@
 // Aircraft types and paint schemes. Sizes in metres, speeds in knots.
 // Shapes are original approximations of each size class, not manufacturer models.
 // `nose` picks a profile in plane.js and `voice` an engine sound in audio.js. `vmax` is the fastest speed
-// the autopilot asks for, `high` a wing on top, `prop` propellers, `fixedGear` wheels that stay down.
+// the autopilot asks for, `tall` a hull higher than wide, `decks` the heights of its window rows, `body` more
+// main wheels under the belly, `stiff` how far the wings bend, `high` a wing on top, `prop` propellers, `fixedGear` wheels that stay down.
 export const TYPES = {
   a320: {
     name: 'A320 class', note: '180 seats, twin jet', nose: 'airbus', voice: 'jet',
@@ -34,6 +35,15 @@ export const TYPES = {
     wingAt: 19.5, root: 12.6, kink: 6.8, tip: 2, sweep: 0.62, dihedral: 0.11, tipStyle: 'raked',
     engine: { r: 1.82, len: 6.6, x: 9.9, drop: 2.3, ahead: 5.2 },
     fin: { h: 9.1, root: 8.9, tip: 3 }, stab: { span: 9.6, root: 5.6, tip: 1.9 }, bogie: 2,
+  },
+  a380: {
+    name: 'A380 class', note: '500 seats, two decks, four engines', nose: 'double', voice: 'giant',
+    mass: 400000, wing: 845, thrust: 1370000, vr: 148, vref: 140, roll: 16, pitch: 5,
+    length: 72.7, span: 79.8, radius: 3.57, tall: 1.18, noseGear: 5, mainGear: 35.5, track: 12.4, belly: 2.75,
+    wingAt: 17.6, root: 17.7, kink: 10.8, tip: 3.9, sweep: 0.7, dihedral: 0.1, tipStyle: 'fence', stiff: 0.7,
+    engine: { r: 1.75, len: 6.6, x: 14.9, drop: 2.5, ahead: 5.4, outer: 25.7 },
+    fin: { h: 13.4, root: 12.6, tip: 5 }, stab: { span: 15.2, root: 10, tip: 3.8 }, bogie: 2, body: { x: 2.7, back: 3.3 },
+    wheels: [0.63, 0.45, 0.7, 0.52], decks: [0.52, -0.12],
   },
   atr: {
     name: 'ATR 72 class', note: '70 seats, twin propeller', nose: 'regional', voice: 'turboprop', prop: true, high: true, vmax: 240,

@@ -165,6 +165,16 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 .touch.tall #caption, .touch.tall #hud.inside #caption { left: 50%; bottom: calc(var(--b) + 239px); width: max-content; max-width: min(420px, calc(100vw - 20px)); }
 .touch.tall #hint, .touch.tall #hud:has(#nav.trip) #hint { left: 10px; right: 10px; top: calc(var(--t) + 92px); } .touch.tall #hud:has(#nav.trip) #hint { top: calc(var(--t) + 132px); }
 @media (min-width: 740px) { .touch.tall #caption, .touch.tall #hud.inside #caption { bottom: calc(var(--b) + 270px); } }
+/* Phones: the request to turn the phone, and the way to full screen. */
+.fullBtn { display: none; } .touch .fullBtn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; } .fullBtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+#bigger { margin: 0 0 10px; font-size: 13px; text-align: center; color: var(--dim); } .touch #menu > .fullBtn { width: 100%; margin-bottom: 10px; padding: 10px 14px; } .touch #full { display: none; }
+#turn { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; background: #0c1318; text-align: center; }
+#turn h2, #turn p { max-width: 300px; margin: 0; } #turn p { color: var(--dim); }
+#turn > svg { width: 132px; height: 132px; fill: none; stroke: var(--go); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#turn g { transform-origin: 50px 50px; animation: turning 2.8s ease-in-out infinite; } @keyframes turning { 0%, 25% { transform: none; } 60%, 100% { transform: rotate(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #turn g { animation: none; transform: rotate(-90deg); } }
+#homeHelp { width: min(430px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow: auto; padding: 20px 24px; border: 0; border-radius: 8px; background: #0c1318; color: var(--text); } #homeHelp::backdrop { background: #000a; }
+#homeHelp h2 { margin: 0 0 8px; } #homeHelp p { margin: 0 0 12px; } #homeHelp ol { margin: 0 0 12px; padding-left: 22px; } #homeHelp li { margin-bottom: 7px; } #homeHelp svg { width: 15px; height: 18px; vertical-align: -3px; fill: none; stroke: var(--go); stroke-width: 1.8; } #homeHelp .dim { color: var(--dim); font-size: 13.5px; }
 </style>
 </head>
 <body>
@@ -203,6 +213,8 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 </div>
 <section id="menu" class="sheet">
   <div class="head"><h1>Clearfield Flight</h1><!--HOME--></div>
+  <button class="fullBtn" data-full="menu" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg><span>Full screen</span></button>
+  <p id="bigger" class="bytouch">For the best picture quality, play on a laptop or PC.</p>
   <button id="uOpen" aria-expanded="false" aria-controls="updates"><i id="uDot" hidden></i><b>New updates</b><span>See what’s new</span></button>
   <div id="daily"><div><small>Daily challenge: <span id="dLevel"></span> <span id="dStars" role="img"></span></small><strong id="dName"></strong><span id="dMore"></span></div><button id="dGo">Play</button></div>
   <button id="bOpen" aria-expanded="false" aria-controls="board" hidden><svg viewBox="0 0 26 18" aria-hidden="true"><path d="M2 16 1 4l6.5 5L13 1l5.5 8L25 4l-1 12z"/></svg><span id="bLead">Daily leaderboard</span><b>Leaderboard</b></button>
@@ -225,7 +237,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <details><summary>Controls</summary><dl class="keys bytouch">
     <dt>Lever</dt><dd>Slide for thrust, up to 30% while taxiing</dd><dt>Stick</dt><dd>Down lifts the nose, up lowers it, sideways banks. Steers on the ground</dd>
     <dt>Brake</dt><dd>Hold to brake. After landing it also reverses the engines</dd><dt>View</dt><dd>Chase, cockpit, window seat, orbit, tower. Drag to look around, pinch to zoom. Reset view goes back to the start</dd>
-    <dt>Screen</dt><dd>Turn the phone sideways for a wider view</dd>
+    <dt>Screen</dt><dd>Hold the phone sideways. Full screen hides the browser’s bars</dd>
   </dl><dl class="keys bykey">
     <dt>W / S</dt><dd>Throttle up / down, up to 30% while taxiing</dd><dt>↓ / ↑</dt><dd>Nose up / down</dd><dt>← / →</dt><dd>Bank left / right</dd>
     <dt>A / D</dt><dd>Rudder, steer on the ground</dd><dt>F / V</dt><dd>Flaps down / up</dd><dt>G</dt><dd>Landing gear</dd>
@@ -241,7 +253,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="row"><button data-menu>Cancel</button></div></section>
 <div id="credit" hidden>Imagery: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a> (modified Copernicus Sentinel data 2016), CC BY 4.0. Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>. Layouts: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a></div>
 <section id="pause" class="sheet" hidden><h2>Paused</h2><p>Your flight is held where you left it.</p>
-  <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-settings aria-expanded="false" aria-controls="settings">Settings</button><button id="allSound" class="bytouch">Sound on</button></div></section>
+  <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-settings aria-expanded="false" aria-controls="settings">Settings</button><button class="fullBtn" data-full="pause" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg><span>Full screen</span></button><button id="allSound" class="bytouch">Sound on</button></div></section>
 <section id="result" class="sheet" hidden><h2 id="rTitle"></h2><p id="rText"></p><dl id="rStats"></dl>
   <div id="jBox" hidden><h3 id="jTitle" role="status"></h3>
     <form id="join" novalidate><div class="two"><label>Name<input id="jName" maxlength="16" autocomplete="nickname" spellcheck="false"></label><label>Country<select id="jCountry"></select></label></div>
@@ -269,6 +281,22 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <p id="sHeld" hidden>Difficulty and pace can be changed from the main menu.</p>
   <div class="opt"><b id="gName">Graphics</b><div class="seg" id="graphics" role="group" aria-labelledby="gName"></div><p id="graphicsNote" role="status"></p><p>You choose the quality for your device. If it gets hot or the game feels slow, pick a lower one.</p></div>
 </section>
+<section id="turn" role="alertdialog" aria-labelledby="turnTitle" hidden>
+  <svg viewBox="0 0 100 100" aria-hidden="true"><g><rect x="32" y="14" width="36" height="72" rx="7"/><path d="M46 22h8"/></g></svg>
+  <h2 id="turnTitle">Turn your phone sideways</h2>
+  <p>The game is made to be played with the phone held sideways.</p>
+  <p id="turnLock">Nothing happens? Switch off the rotation lock in your phone’s Control Centre.</p>
+  <button class="main" id="turnFull">Turn and go full screen</button>
+  <button id="turnSkip">Play upright anyway</button>
+</section>
+<dialog id="homeHelp" aria-labelledby="homeTitle">
+  <h2 id="homeTitle">Play in full screen</h2>
+  <div id="homeApp"><p>You opened the game inside another app. Open its menu (•••), choose to open the page in your browser, then tap Full screen again.</p></div>
+  <div id="homeSteps"><p>iPhone browsers always keep their bars on screen. Opened from your home screen, the game has none.</p>
+    <ol><li>Tap Share <svg viewBox="0 0 15 18" aria-hidden="true"><path d="M7.500 11V1.500M4.500 4.500l3-3 3 3M4 7H1.500v9.500h12V7H11"/></svg> in the browser. On newer iPhones it is behind the ••• button.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>Clearfield</b> from your home screen.</li></ol>
+    <p class="dim">The game on your home screen keeps its own scores and leaderboard name.</p></div>
+  <button class="main" id="homeClose">Got it</button>
+</dialog>
 <dialog id="card" aria-label="Share your flight">
   <img id="cardPic" alt=""><div id="cardNote" role="status" hidden></div>
   <div class="row"><button class="main" id="cardSend">Share</button><a class="button" id="cardSave" download="clearfield-flight.jpg">Save picture</a><button id="cardCopy">Copy link</button><button id="cardClose">Close</button></div>

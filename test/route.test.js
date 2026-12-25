@@ -34,7 +34,7 @@ for (const [a, b] of PAIRS) test(`${a} to ${b}: path is continuous and flyable`,
 });
 
 // Full flights: manual take-off, autopilot, manual landing from short final.
-for (const [a, b, type, rough = 0] of [['VABB', 'VAPO', 'a320'], ['VABB', 'VAPO', 'a320', 1], ['VOBL', 'VOMM', 'b737'], ['VABB', 'VIDP', 'b787'], ['VOBL', 'VOMM', 'a321'], ['VABB', 'VAPO', 'atr'], ['VABB', 'VAPO', 'charter'], ['VOBL', 'VOMM', 'jet']]) {
+for (const [a, b, type, rough = 0] of [['VABB', 'VAPO', 'a320'], ['VABB', 'VAPO', 'a320', 1], ['VOBL', 'VOMM', 'b737'], ['VABB', 'VIDP', 'b787'], ['VOBL', 'VOMM', 'a321'], ['VABB', 'VIDP', 'a380'], ['VABB', 'VIDP', 'a380', 1], ['VABB', 'VAPO', 'atr'], ['VABB', 'VAPO', 'charter'], ['VOBL', 'VOMM', 'jet']]) {
   test(`${type} flies ${a} to ${b} and lands${rough ? ' in a storm' : ''}`, () => {
     const from = index.find(a), g = new RealGround(index, from, flat);
     const r = new Route(from, 0, index.find(b), null, null), ap = new Autopilot(), c = new Aircraft(g, TYPES[type]);

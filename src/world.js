@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { terrainHeight, noise, hash, FIELD_ELEV, BUILDINGS } from './terrain.js';
 import { clearfield } from './clearfield.js';
-import { TIMES, WEATHER, night, litWindows, worn } from './conditions.js';
+import { TIMES, WEATHER, night, ground, litWindows, worn } from './conditions.js';
 import { Rain, Lightning, StormCloud, cloudDeck, DECK_TILE } from './weather.js';
 import { Airfield } from './airfield.js';
 import { dressBuildings } from './buildings.js';
@@ -12,6 +12,7 @@ import { buildRunway, disposeTree } from './runway-mesh.js';
 import { phone } from './touch.js';
 import { Clouds, tileNoise } from './clouds.js';
 import { gfx } from './graphics.js';
+import { Grass } from './grass.js';
 
 const CHUNK = 4000, SEGS = 40, RADIUS = 6;
 const col = (hex) => new THREE.Color(hex);
@@ -106,7 +107,7 @@ function flat(w, l, x, z, y, mat) {
 function buildAirport() {
   const a = new THREE.Group();
   const tarmac = worn(lambert(0x5b5d60), 'asphalt'), concrete = worn(lambert(0x8f918f), 'concrete'), yellow = lambert(0xd9b13a);
-  a.add(buildRunway(clearfield.runways[0], () => FIELD_ELEV, 0.12));
+  a.add(buildRunway(clearfield.runways[0], () => FIELD_ELEV, 0.12, 0));
   a.add(flat(28, 2968, 180, 0, 0.06, tarmac), flat(0.6, 2968, 180, 0, 0.1, yellow));
   for (const z of [-1470, 0, 1470]) a.add(flat(150, 32, 98, z, 0.05, tarmac), flat(157, 0.6, 101.5, z, 0.09, yellow));
   a.add(flat(168, 660, 278, 0, 0.05, concrete), flat(130, 460, 262, 540, 0.045, concrete));
@@ -148,6 +149,7 @@ export class ClearfieldScenery {
     this.chunks = new Map();
     this.fog = [6000, 20000];
     this.cloudBase = 0;
+    this.drop = 0;
     this.sea = new THREE.Mesh(new THREE.PlaneGeometry(70000, 70000).rotateX(-Math.PI / 2),
       new THREE.MeshPhongMaterial({ color: 0x2c6480, specular: 0x8899a0, shininess: 60 }));
     this.airport = buildAirport();
@@ -158,6 +160,11 @@ export class ClearfieldScenery {
   }
 
   layoutOf() { return this; }
+
+  tone(x, z, out) {
+    groundColor(x, z, FIELD_ELEV, 0, out);
+    return 1;
+  }
 
   progress() { return this.chunks.size >= 20 ? 1 : this.chunks.size / 20; }
 
@@ -273,6 +280,8 @@ export class World {
 
     this.clouds = new Clouds();
     scene.add(this.clouds.mesh);
+    this.grass = new Grass();
+    scene.add(this.grass.mesh);
 
     this.rain = new Rain();
     this.lightning = new Lightning();
@@ -288,6 +297,8 @@ export class World {
   // Takes over the graphics level in use, also in the middle of a flight.
   setGraphics() {
     const { shadow } = this.sun, r = gfx.reach;
+    ground.fine.value = gfx.fine;
+    this.grass.clear();
     shadow.mapSize.setScalar(gfx.shade);
     Object.assign(shadow.camera, { left: -r, right: r, top: r, bottom: -r });
     shadow.camera.updateProjectionMatrix();
@@ -305,6 +316,7 @@ export class World {
     this.fill.color.set(t.above);
     this.fill.groundColor.set(t.below);
     this.u.glow.value.set(t.glow);
+    this.soaked = undefined;
     this.u.band.value.set(t.band);
     this.u.mid.value.set(t.mid);
     this.clouds.uniforms.sun.value.copy(this.sunDir);
@@ -333,6 +345,14 @@ export class World {
     const above = smooth(this.deckY - 60, this.deckY + 160, y), under = w.cover * (w.tall ? 1 : 1 - above);
     const within = w.cover * (1 - smooth(40, 260, Math.abs(y - this.deckY)));
     this.wet = under * w.rain;
+    // Rain soaks the ground in seconds; it dries over a few minutes.
+    const soak = Math.min(1, this.wet * 2.2), wet = ground.wet;
+    wet.value = this.soaked === undefined ? soak : soak > wet.value ? Math.min(soak, wet.value + dt * 0.12) : Math.max(soak, wet.value - dt * 0.006);
+    this.soaked = true;
+    ground.sky.value.copy(u.haze.value);
+    ground.high.value.copy(u.zenith.value);
+    ground.sun.value.copy(this.sunDir);
+    ground.shine.value.copy(this.sun.color).multiplyScalar(t.power * (1 - under) * 0.8);
     const strike = this.lightning.update(camera, w.tall ? Math.max(this.deckY, y + 900) : this.deckY, w.storm, dt), { flash } = this.lightning;
     const grey = col(t.grey).multiplyScalar(w.dim);
     u.haze.value.set(t.haze).lerp(grey, Math.max(under, within));
@@ -381,11 +401,12 @@ export class World {
     this.scenery = scenery;
     this.scene.add(scenery.group);
     this.deckY = undefined;
+    this.grass.clear();
     this.clouds.base = scenery.cloudBase;
     this.clouds.wait = 0;
   }
 
-  shiftClouds(dx, dz) { this.clouds.shift(dx, dz); }
+  shiftClouds(dx, dz) { this.clouds.shift(dx, dz); this.grass.clear(); }
 
   update(plane, camera, budget) {
     this.scenery.update(plane, camera, budget);
@@ -393,5 +414,6 @@ export class World {
     this.sun.position.copy(plane).addScaledVector(this.sunDir, 500);
     this.sun.target.position.copy(plane);
     this.clouds.update(plane, camera.position);
+    this.grass.update(camera.position, this.scenery);
   }
 }

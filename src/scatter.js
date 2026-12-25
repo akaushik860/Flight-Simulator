@@ -104,7 +104,7 @@ export class Scatter {
       if (c > (leafy ? 0.9 : built ? 0.92 : 0.32)) continue;
       const y = ground.height(x, z);
       if (ground.raw === null) return null;
-      if (ground.nearest < 270) continue;
+      if (ground.nearest < 270 || ground.isFenced(x, z)) continue;
       const home = built || (!leafy && c < 0.09);
       if (home && Math.abs(ground.height(x + 20, z) - y) + Math.abs(ground.height(x, z + 20) - y) > 6) continue;
       if ([[0, 0], [45, 0], [-45, 0], [0, 45], [0, -45]].some(([u, v]) => ground.isPaved(x + u, z + v) || ground.hitsBuilding(x + u, y, z + v))) continue;

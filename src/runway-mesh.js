@@ -2,26 +2,30 @@ import * as THREE from 'three';
 import { profile } from './runway.js';
 import { SURFACE } from './geo.js';
 import { night, worn } from './conditions.js';
+import { phone } from './touch.js';
+import { gfx } from './graphics.js';
 
 const LIGHT_LIFT = 0.6;
 
 function texture(rw) {
   const cv = document.createElement('canvas');
-  cv.width = 256;
+  // Twice as sharp across on the High level, where memory allows it.
+  const P = gfx.fine > 1 && !phone ? 512 : 256;
+  cv.width = P;
   cv.height = Math.min(8192, Math.max(2048, Math.ceil(rw.len * 2.7)));
   const g = cv.getContext('2d');
-  const W = rw.width, L = rw.len, sx = 256 / W, sy = cv.height / L;
+  const W = rw.width, L = rw.len, sx = P / W, sy = cv.height / L;
   g.fillStyle = '#4b4d50';
-  g.fillRect(0, 0, 256, cv.height);
+  g.fillRect(0, 0, P, cv.height);
   for (let i = 0; i < L * 3; i++) {
     g.fillStyle = `rgba(${i % 2 ? '20,20,22' : '110,110,112'},.12)`;
-    g.fillRect(Math.random() * 256, Math.random() * cv.height, 3, 14);
+    g.fillRect(Math.random() * P, Math.random() * cv.height, P / 85, 14);
   }
   // Tyre rubber, heaviest where aircraft touch down, in two broad bands beside the centre line.
-  for (const e of [0, 1]) for (let i = 0; i < 900; i++) {
+  for (const e of [0, 1]) for (let i = 0; i < 1300; i++) {
     const far = (e ? rw.d2 : rw.d1) + 170 + (Math.random() + Math.random() + Math.random()) / 3 * Math.min(900, L * 0.36), z = e ? L - far : far;
     const x = (i % 2 ? 1 : -1) * (4.2 + (Math.random() + Math.random() - 1) * 3.4), l = 20 + Math.random() * 60;
-    g.fillStyle = `rgba(14,14,15,${0.05 + Math.random() * 0.09})`;
+    g.fillStyle = `rgba(14,14,15,${0.06 + Math.random() * 0.1})`;
     g.fillRect((x + W / 2) * sx, (z - l / 2) * sy, 0.5 * sx, l * sy);
   }
   g.fillStyle = '#eceae2';
@@ -41,7 +45,7 @@ function texture(rw) {
     }
     const write = (text, z, metres) => {
       g.save();
-      g.translate(128, (shift + z) * sy);
+      g.translate(P / 2, (shift + z) * sy);
       g.rotate(Math.PI);
       g.scale(sx, sy);
       g.font = `bold ${metres}px Arial`;
@@ -56,13 +60,13 @@ function texture(rw) {
     write(ident.replace(/\D/g, ''), letter ? 80 : 68, 22);
   };
   end(rw.ends[0].ident, rw.d1);
-  g.translate(256, cv.height); g.rotate(Math.PI);
+  g.translate(P, cv.height); g.rotate(Math.PI);
   end(rw.ends[1].ident, rw.d2);
   g.setTransform(1, 0, 0, 1, 0, 0);
   // Paint wears where the wheels run.
   for (let i = 0; i < L * 0.5; i++) {
     g.fillStyle = `rgba(52,54,56,${0.12 + Math.random() * 0.2})`;
-    g.fillRect(Math.random() * 256, Math.random() * cv.height, 1 + Math.random() * 3, 6 + Math.random() * 40);
+    g.fillRect(Math.random() * P, Math.random() * cv.height, (1 + Math.random() * 3) * P / 256, 6 + Math.random() * 40);
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -70,8 +74,12 @@ function texture(rw) {
   return t;
 }
 
+// One white dot: the shoulder's shader needs picture coordinates but no picture.
+const plain = () => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; };
+
 // `height(x, z)` gives the levelled ground; `lift` is the surface offset above it.
-export function buildRunway(rw, height, lift = SURFACE) {
+// `drop` is how far the land beside it is drawn below that ground.
+export function buildRunway(rw, height, lift = SURFACE, drop = 0.7) {
   const group = new THREE.Group();
   group.position.set(rw.x, 0, rw.z);
   const at = (s, c, h = 0) => {
@@ -93,10 +101,27 @@ export function buildRunway(rw, height, lift = SURFACE) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setIndex(idx);
-  const strip = new THREE.Mesh(geo, worn(new THREE.MeshLambertMaterial({ map: texture(rw) }), 'asphalt'));
+  const strip = new THREE.Mesh(geo, worn(new THREE.MeshLambertMaterial({ map: texture(rw) }), 'runway'));
   strip.receiveShadow = true;
   strip.renderOrder = 2;
   group.add(strip);
+
+  // Paved shoulders on both sides that slope down to the grass. Taxiways are drawn over them.
+  const sp = [], su = [], sn = [], si = [], low = Math.max(0.03, lift - 0.12) - lift;
+  for (const side of [-1, 1]) for (let i = 0; i <= n; i++) {
+    const o = sp.length / 3;
+    for (const [out, h, u] of [[-0.2, low, 1], [6, low, 0.72], [10, low - drop, 0]]) { sp.push(...at(rw.len * i / n, side * (rw.width / 2 + out), h)); su.push(u, i / n); sn.push(0, 1, 0); }
+    if (i) for (const k of [0, 1]) { const a = o + k - 3, b = a + 1, c = o + k, d = c + 1; if (side > 0) si.push(a, b, c, b, d, c); else si.push(a, c, b, b, c, d); }
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+  sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2));
+  sg.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3));
+  sg.setIndex(si);
+  const shoulder = new THREE.Mesh(sg, worn(new THREE.MeshLambertMaterial({ color: 0x55565a, map: plain(), side: THREE.DoubleSide, transparent: true, depthWrite: false }), 'shoulder'));
+  shoulder.receiveShadow = true;
+  shoulder.renderOrder = 0.6;
+  group.add(shoulder);
 
   const p = [], c = [], color = new THREE.Color();
   const light = (s, x, hex, h = LIGHT_LIFT) => { p.push(...at(s, x, h)); c.push(...color.set(hex).toArray()); };

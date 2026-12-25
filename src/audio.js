@@ -7,6 +7,7 @@ import { bark } from './ptu.js';
 const VOICES = {
   jet: { roar: 1, rush: 1, deep: 1, whine: 1, high: 1, buzz: 1, fan: 0.1 },
   big: { roar: 1.25, rush: 1.1, deep: 0.72, whine: 0.75, high: 0.62, buzz: 0.8, fan: 0.12 },
+  giant: { roar: 1.4, rush: 1.2, deep: 0.6, whine: 0.65, high: 0.54, buzz: 0.55, fan: 0.15 },
   private: { roar: 0.62, rush: 0.7, deep: 1.45, whine: 0.85, high: 1.75, buzz: 0.25, fan: 0.17 },
   turboprop: { roar: 0.34, rush: 0.4, deep: 0.9, whine: 0.4, high: 2.3, buzz: 0, fan: 0.03, prop: 118, twin: true, volume: 0.68 },
   propeller: { roar: 0.22, rush: 0.32, deep: 1.1, whine: 0.34, high: 2, buzz: 0, fan: 0.02, prop: 96, volume: 0.76 },
