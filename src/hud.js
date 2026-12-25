@@ -87,6 +87,14 @@ export class Hud {
       if (nav.at) bug(346, -1, nav.at.h * FT, alt, 0.23);
     }
 
+    if (a.wind.x || a.wind.z) {
+      // Wind: strength, and an arrow for where it blows to as seen from the seat.
+      const y = cy + half + (slim ? 25 : 29), to = Math.atan2(a.wind.x, -a.wind.z) + a.euler.y;
+      g.fillStyle = '#7fd4e8'; g.font = `11px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.fillText(`WIND ${Math.round(Math.hypot(a.wind.x, a.wind.z) * KT)}`, slim ? 4 : 10, y);
+      g.save(); g.translate(slim ? 64 : 70, y); g.rotate(to); g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(0, 2); g.lineTo(-5, 5); g.fill(); g.restore();
+    }
+
     // Vertical speed
     const vs = a.onGround ? 0 : a.vel.y * FPM;
     g.fillStyle = slim ? '#1a242b80' : '#1a242b'; g.fillRect(426, cy - half, 30, half * 2);

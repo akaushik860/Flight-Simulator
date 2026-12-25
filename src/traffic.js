@@ -20,7 +20,7 @@ export function lightTraffic(dark, shine) {
   for (const b of baked.values()) b.light(dark, shine);
 }
 
-const NARROW = { IN: ['a320/indigo', 'a320/airindia', 'b737/akasa', 'a320/indigo', 'b737/spicejet'], 
+const NARROW = { IN: ['a320/indigo', 'a320/airindia', 'b737/akasa', 'atr/indigo', 'b737/spicejet'], 
   US: ['b737/american', 'a320/delta', 'b737/united', 'b737/southwest'], GB: ['a320/british', 'a320/easyjet', 'b737/ryanair', 'a320/british'],
   other: ['a320/teal', 'b737/ember', 'a320/clearfield', 'a320/teal'] };
 const WIDE = { IN: 'b787/airindia', US: 'b787/united', GB: 'b787/british', other: 'b787/teal' };

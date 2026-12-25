@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { terrainHeight, noise, hash, FIELD_ELEV, BUILDINGS } from './terrain.js';
 import { clearfield } from './clearfield.js';
-import { TIMES, WEATHER, night, litWindows } from './conditions.js';
+import { TIMES, WEATHER, night, litWindows, worn } from './conditions.js';
 import { Rain, Lightning, StormCloud, cloudDeck, DECK_TILE } from './weather.js';
 import { Airfield } from './airfield.js';
+import { dressBuildings } from './buildings.js';
+import { treeKit } from './foliage.js';
+import { blockShape } from './scatter.js';
 import { Ramp } from './ramp.js';
 import { buildRunway, disposeTree } from './runway-mesh.js';
 import { phone } from './touch.js';
@@ -16,7 +19,6 @@ const C = {
 };
 
 const lambert = (color, extra) => new THREE.MeshLambertMaterial({ color, ...extra });
-const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
 function groundColor(x, z, h, slope, out) {
   if (h < 0) return out.copy(C.bed);
@@ -36,13 +38,8 @@ function groundColor(x, z, h, slope, out) {
   return out;
 }
 
-const treeGeo = (() => {
-  const g = new THREE.ConeGeometry(4.2, 13, 6);
-  g.translate(0, 7, 0);
-  return g;
-})();
-const treeMat = lambert(0x3a5a30);
-const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const trees3 = treeKit(phone ? 1 : 2, { value: 1 });
+const terrainMat = worn(new THREE.MeshLambertMaterial({ vertexColors: true }), 'grass');
 
 function buildChunk(cx, cz) {
   const n = SEGS + 1, step = CHUNK / SEGS;
@@ -81,18 +78,20 @@ function buildChunk(cx, cz) {
     if (noise(wx / 500 + 50, wz / 500) < 0.05) continue;
     const h = terrainHeight(wx, wz);
     if (h < 8 || h > 800) continue;
-    const s = 0.7 + hash(t, cx + cz) * 0.8;
+    const s = 9 + hash(t, cx + cz) * 8;
     spots.push(m.clone().makeScale(s, s, s).setPosition(x, h - 1, z));
   }
   if (spots.length) {
-    const trees = new THREE.InstancedMesh(treeGeo, treeMat, spots.length);
-    spots.forEach((s, i) => trees.setMatrixAt(i, s));
+    const trees = new THREE.InstancedMesh(trees3.geo, trees3.mat, spots.length), leaf = new THREE.Color();
+    spots.forEach((s, i) => { trees.setMatrixAt(i, s); trees.setColorAt(i, leaf.setHSL(0.25 + hash(i, cx) * 0.06, 0.34, 0.24 + hash(i, cz) * 0.1)); });
     trees.computeBoundingSphere();
     mesh.add(trees);
     mesh.userData.trees = trees;
   }
   return mesh;
 }
+
+const rect = (x0, x1, z0, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
 
 function flat(w, l, x, z, y, mat) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), mat);
@@ -104,38 +103,13 @@ function flat(w, l, x, z, y, mat) {
 
 function buildAirport() {
   const a = new THREE.Group();
-  const tarmac = lambert(0x5b5d60), concrete = lambert(0x8f918f), yellow = lambert(0xd9b13a);
+  const tarmac = worn(lambert(0x5b5d60), 'asphalt'), concrete = worn(lambert(0x8f918f), 'concrete'), yellow = lambert(0xd9b13a);
   a.add(buildRunway(clearfield.runways[0], () => FIELD_ELEV, 0.12));
   a.add(flat(28, 2968, 180, 0, 0.06, tarmac), flat(0.6, 2968, 180, 0, 0.1, yellow));
   for (const z of [-1470, 0, 1470]) a.add(flat(150, 32, 98, z, 0.05, tarmac), flat(157, 0.6, 101.5, z, 0.09, yellow));
   a.add(flat(168, 660, 278, 0, 0.05, concrete), flat(130, 460, 262, 540, 0.045, concrete));
 
-  const wall = lambert(0xd8dcdf), glass = litWindows(lambert(0x35566c), 0.75), roof = lambert(0x9aa3aa), steel = lambert(0xa9b4bb);
-  const add = (geo, mat) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = m.receiveShadow = true;
-    a.add(m);
-  };
-  const y = FIELD_ELEV;
-  for (const b of BUILDINGS) {
-    if (b.kind === 'terminal') {
-      add(box(b.w, b.h - 3, b.d, b.x, y + (b.h - 3) / 2, b.z), wall);
-      add(box(b.w + 1, 6, b.d - 12, b.x, y + 8, b.z), glass);
-      add(box(b.w + 8, 2, b.d + 8, b.x, y + b.h - 2, b.z), roof);
-    } else if (b.kind === 'tower') {
-      add(new THREE.CylinderGeometry(4, 5.5, 42, 12).translate(b.x, y + 21, b.z), wall);
-      add(new THREE.CylinderGeometry(8.5, 6.5, 7, 12).translate(b.x, y + 45, b.z), glass);
-      add(new THREE.CylinderGeometry(9, 9, 1.4, 12).translate(b.x, y + 49, b.z), roof);
-    } else {
-      add(box(b.w, 14, b.d, b.x, y + 7, b.z), steel);
-      const arch = new THREE.CylinderGeometry(b.d / 2, b.d / 2, b.w, 24, 1, false, 0, Math.PI);
-      arch.rotateZ(Math.PI / 2).scale(1, 0.2, 1);
-      const bb = new THREE.Box3().setFromBufferAttribute(arch.attributes.position);
-      if (bb.max.y < 1) arch.rotateX(Math.PI);
-      add(arch.translate(b.x, y + 14, b.z), roof);
-      add(box(1, 11, b.d * 0.8, b.x - b.w / 2, y + 5.5, b.z), glass);
-    }
-  }
+  a.add(dressBuildings(BUILDINGS.map((b) => ({ ...b, base: FIELD_ELEV, pts: rect(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2) }))));
 
   const p = [], blue = [];
   for (let z = -1470; z <= 1470; z += 60) for (const x of [165, 195]) { p.push(x, FIELD_ELEV + 0.6, z); blue.push(...col(0x4b7bff).toArray()); }
@@ -148,7 +122,7 @@ function buildAirport() {
 
 function buildTown() {
   const mats = [0xc9c4ba, 0xb8a894, 0x9fb0bb, 0xd9d6cf, 0x8796a1];
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), litWindows(lambert(0xffffff)), 900);
+  const mesh = new THREE.InstancedMesh(blockShape(), litWindows(lambert(0xffffff, { vertexColors: true }), 0.45, true), 900);
   const m = new THREE.Matrix4();
   let n = 0;
   for (let i = -15; i < 15; i++) for (let j = -15; j < 15; j++) {
@@ -247,7 +221,6 @@ export class ClearfieldScenery {
 // Clearfield's taxiways and buildings as a layout, matching what buildAirport draws.
 function layout() {
   const line = (a, b, width) => ({ kind: 'taxiway', width, pts: Array.from({ length: 50 }, (_, i) => ({ x: a[0] + (b[0] - a[0]) * i / 49, z: a[1] + (b[1] - a[1]) * i / 49 })) });
-  const rect = (x0, x1, z0, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
   return [line([180, -1470], [180, 0], 28), line([180, 0], [180, 1470], 28), ...[-1470, 0, 1470].map((z) => line([180, z], [0, z], 32)),
     { kind: 'apron', pts: rect(194, 362, -330, 330) },
     ...BUILDINGS.map((b) => ({ kind: b.kind, height: b.h, pts: rect(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2) }))];

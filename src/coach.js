@@ -41,7 +41,7 @@ export function advise(craft, g = craft.approachGuide(), memo = {}) {
   if (Math.abs(roll) > 4 * DEG) return Math.abs(wantBank) < 3 * DEG ? { do: 'level', right: roll > 0, ...power } : { do: 'turn', right: roll > 0, ...power };
 
   // Up and down: the climb or descent this nose position leads to, against the one that meets the path.
-  const v = craft.speed, { alpha } = steady(craft.type, craft.density, Math.max(v, 50), craft.flapPos);
+  const v = craft.speed, { alpha } = steady(craft.type, craft.density, Math.max(v, Math.min(50, craft.type.vref / KT * 0.72)), craft.flapPos);
   const heading = v * Math.sin(craft.pitch - alpha), want = clamp(-v * SLOPE - height / 7, -8, 1);
   const lift = want - (heading * 0.7 + craft.vel.y * 0.3);
   if (Math.abs(lift) > 1.3) return { do: lift > 0 ? 'up' : 'down', height, ...power };

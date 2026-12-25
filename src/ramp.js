@@ -112,7 +112,7 @@ export class Ramp {
     if (!stand) return;
     let nx = -(best.b.z - best.a.z) / best.l, nz = (best.b.x - best.a.x) / best.l;
     if ((stand.x - best.mx) * nx + (stand.z - best.mz) * nz < 0) { nx = -nx; nz = -nz; }
-    m.position.set(best.mx + nx * 0.6, Math.min(...best.t.pts.map((p) => this.height(p.x, p.z))) + best.t.height + wide / 16 + 0.4, best.mz + nz * 0.6);
+    m.position.set(best.mx + nx * 0.6, Math.min(...best.t.pts.map((p) => this.height(p.x, p.z))) + best.t.height + wide / 16 + 1.2, best.mz + nz * 0.6);
     m.rotation.y = Math.atan2(nx, nz);
     this.group.add(m);
   }
@@ -135,9 +135,9 @@ export class Ramp {
       if (i % 3 === 0 && this.field.nearest({ x: mx, z: mz }, 32) < 0) { place('mast', s, L + 5, wing + 2.5, 0); lit.push(s); }
       if (!taken.has(s)) { if (a < 0.4) place('baggage', s, L - 4, 6, 1.4); return; }
       const type = own ? path.type : this.traffic.parked.find((p) => p.stand === s).type;
-      if (s.gate && !own) bridges.push([s, type]);
-      else if (!s.gate && !own) place('stairs', s, L - type.length * 0.16, -type.radius - 3.3, -Math.PI / 2);
-      if (a < 0.75) place('baggage', s, L - type.length * 0.32, type.radius + 5.5, own ? 0.1 : 0.2);
+      if (s.gate && !own && !type.prop) bridges.push([s, type]);
+      else if (!own) place('stairs', s, L - type.length * 0.16, -type.radius - 3.3, -Math.PI / 2);
+      if (a < 0.75 && !type.small) place('baggage', s, L - type.length * 0.32, type.radius + 5.5, own ? 0.1 : 0.2);
       if (a > 0.35 && !own) place('fuel', s, -1, wing * 0.62, 0.05);
       if (a > 0.55) place('catering', s, own ? L - 2 : -L * 0.42, own ? wing - 1 : type.radius + 6, own ? 0 : Math.PI / 2);
       if (!s.gate && a < 0.5) place('bus', s, L + 1, -9, Math.PI / 2);

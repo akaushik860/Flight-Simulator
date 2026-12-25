@@ -1,13 +1,13 @@
 // Streams real terrain, imagery and airports around the aircraft.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RealGround, decodeElevation } from './geo.js';
 import { buildRunway, disposeTree } from './runway-mesh.js';
 import { compact, layoutQuery, OSM_URL } from './osm.js';
 import { Airfield, inventLayout, resample } from './airfield.js';
 import { Ramp } from './ramp.js';
 import { Scatter } from './scatter.js';
-import { litWindows, night } from './conditions.js';
+import { night, worn } from './conditions.js';
+import { dressBuildings } from './buildings.js';
 import { phone } from './touch.js';
 import savedLayouts from './data/layouts.json';
 
@@ -54,7 +54,10 @@ function addDetail(shader) {
       float gd = length(vViewPosition);
       float fine = (gn(vGround / 3.) - .5) * (1. - smoothstep(150., 900., gd));
       float mid = (gn(vGround / 23.) - .5) * (1. - smoothstep(1500., 6000., gd));
-      diffuseColor.rgb *= 1. + fine * .22 + mid * .26;`);
+      float blade = (gn(vGround * 1.9) - .5) * (1. - smoothstep(30., 220., gd));
+      float green = smoothstep(.0, .05, photo.g - max(photo.r, photo.b) + .02);
+      diffuseColor.rgb *= 1. + fine * .3 + mid * .26 + blade * (.16 + .26 * green);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.03, .76), smoothstep(.0, .4, mid + fine) * .5 * green);`);
 }
 
 class Tile {
@@ -243,7 +246,7 @@ class Layout {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
       g.setIndex(idx);
-      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, transparent: true, depthWrite: false }));
+      const m = new THREE.Mesh(g, order === 1 ? worn(new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, transparent: true, depthWrite: false }), 'asphalt') : new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, transparent: true, depthWrite: false }));
       m.receiveShadow = true;
       m.renderOrder = order;
       this.group.add(m);
@@ -288,7 +291,7 @@ class Layout {
     const n = 110, geo = new THREE.PlaneGeometry(w, d, n, n).rotateX(-Math.PI / 2).translate(x0 + w / 2, 0, z0 + d / 2);
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, ground.height(p.getX(i), p.getZ(i)) + 0.09);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map, transparent: true, depthWrite: false }));
+    const mesh = new THREE.Mesh(geo, worn(new THREE.MeshLambertMaterial({ map, transparent: true, depthWrite: false }), 'mixed'));
     mesh.receiveShadow = true;
     mesh.renderOrder = 1;
     this.group.add(mesh);
@@ -303,9 +306,9 @@ class Layout {
   }
 
   #structures(items) {
-    const { ground } = this.s, geos = { terminal: [], hangar: [], tower: [] };
+    const { ground } = this.s, list = [];
     for (const i of items) {
-      if (!geos[i.kind]) continue;
+      if (!['terminal', 'hangar', 'tower'].includes(i.kind)) continue;
       let pts = i.pts;
       if (pts.length === 1) {
         const [c] = pts;
@@ -314,20 +317,11 @@ class Layout {
       // Skip anything that overlaps a runway because the two data sets disagree slightly.
       if (pts.length < 3 || pts.some((p) => { ground.height(p.x, p.z); return ground.nearest < 25; })) continue;
       const base = Math.min(...pts.map((p) => ground.height(p.x, p.z))), h = i.height;
-      const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, -p.z)));
-      const g = new THREE.ExtrudeGeometry(shape, { depth: h + 1, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, base - 1, 0);
-      geos[i.kind].push(g);
+      list.push({ kind: i.kind, pts, base, h });
       const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
       this.buildings.push({ pts, top: base + h, x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 });
     }
-    const colors = { terminal: 0xcfd5d9, hangar: 0x9fabb3, tower: 0xd8d2c4 };
-    for (const [kind, list] of Object.entries(geos)) {
-      if (!list.length) continue;
-      const m = new THREE.Mesh(mergeGeometries(list), litWindows(new THREE.MeshLambertMaterial({ color: colors[kind] }), kind === 'hangar' ? 0.08 : 0.65, kind === 'terminal'));
-      m.castShadow = m.receiveShadow = true;
-      this.group.add(m);
-      list.forEach((g) => g.dispose());
-    }
+    if (list.length) this.group.add(dressBuildings(list));
   }
 
   paved(x, z) { return !!this.mask?.(x, z); }

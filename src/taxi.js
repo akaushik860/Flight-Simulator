@@ -66,7 +66,8 @@ export class Taxi {
 
   #equipment() {
     const { stand } = this.path;
-    if (stand.gate) {
+    // Small aircraft have their own steps.
+    if (stand.gate && !(this.type.small || this.type.prop)) {
       this.bridge = jetBridge(stand, this.type);
       this.bridge.position.set(stand.x, this.height(stand.x, stand.z), stand.z);
       this.bridge.rotation.y = stand.yaw;
@@ -74,8 +75,11 @@ export class Taxi {
     }
     this.tug = new THREE.Group();
     const add = (w, h, d, x, y, z, color) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(x, y, z), new THREE.MeshLambertMaterial({ color })); m.castShadow = true; this.tug.add(m); };
-    add(2.5, 1, 5, 0, 0.9, -3.6, 0xe8b71f); add(1.5, 0.9, 1.4, 0, 1.8, -4.4, 0x22303a); add(0.3, 0.2, 2.4, 0, 0.5, 0.2, 0x353c42);
-    for (const x of [-1.2, 1.2]) for (const z of [-5.2, -2]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 12).rotateZ(Math.PI / 2).translate(x, 0.5, z), new THREE.MeshLambertMaterial({ color: 0x15171a })); this.tug.add(w); }
+    // A low nose needs a smaller tug on a longer bar.
+    const low = this.type.small || this.type.prop, k = low ? 0.6 : 1, out = low ? this.type.noseGear / k : 0;
+    this.tug.scale.setScalar(k);
+    add(2.5, 1, 5, 0, 0.9, -3.6 - out, 0xe8b71f); add(1.5, 0.9, 1.4, 0, 1.8, -4.4 - out, 0x22303a); add(0.3, 0.2, 2.4 + out, 0, 0.5, 0.2 - out / 2, 0x353c42);
+    for (const x of [-1.2, 1.2]) for (const z of [-5.2, -2]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 12).rotateZ(Math.PI / 2).translate(x, 0.5, z - out), new THREE.MeshLambertMaterial({ color: 0x15171a })); this.tug.add(w); }
     this.group.add(this.tug);
   }
 
@@ -114,6 +118,7 @@ export class Taxi {
       // Right engine first, then the left, as crews usually do.
       if (this.engines !== 'starting') { if (this.engines === 'off') craft.spool = [0, 0]; return; }
       const [l, r] = craft.spool;
+      if (this.type.single) { const n = Math.min(1, r + dt * (0.1 + r * 0.22)); craft.spool = [n, n]; if (n === 1) this.engines = 'on'; return; }
       craft.spool = r < 1 ? [l, Math.min(1, r + dt * (0.1 + r * 0.22))] : [Math.min(1, l + dt * (0.1 + l * 0.22)), 1];
       if (craft.spool[0] === 1) this.engines = 'on';
       return;

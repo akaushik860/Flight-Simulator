@@ -1,16 +1,26 @@
 // Aircraft types and paint schemes. Sizes in metres, speeds in knots.
 // Shapes are original approximations of each size class, not manufacturer models.
+// `nose` picks a profile in plane.js and `voice` an engine sound in audio.js. `vmax` is the fastest speed
+// the autopilot asks for, `high` a wing on top, `prop` propellers, `fixedGear` wheels that stay down.
 export const TYPES = {
   a320: {
-    name: 'A320 class', note: '180 seats, twin jet',
+    name: 'A320 class', note: '180 seats, twin jet', nose: 'airbus', voice: 'jet',
     mass: 62000, wing: 123, thrust: 245000, vr: 138, vref: 138, roll: 28, pitch: 7,
     length: 37.6, span: 34.1, radius: 1.99, noseGear: 5.1, mainGear: 17.7, track: 7.6, belly: 1.75,
     wingAt: 11.6, root: 6.9, kink: 3.9, tip: 1.6, sweep: 0.5, dihedral: 0.09, tipStyle: 'sharklet',
     engine: { r: 1.18, len: 4.4, x: 5.75, drop: 1.55, ahead: 3.3 },
     fin: { h: 5.9, root: 5.9, tip: 2.1 }, stab: { span: 6.2, root: 3.6, tip: 1.4 }, bogie: 1,
   },
+  a321: {
+    name: 'A321 class', note: '220 seats, the long A320', nose: 'airbus', voice: 'jet',
+    mass: 73500, wing: 128, thrust: 290000, vr: 144, vref: 142, roll: 25, pitch: 6.5,
+    length: 44.5, span: 35.8, radius: 1.99, noseGear: 5.1, mainGear: 22, track: 7.6, belly: 1.75,
+    wingAt: 15.9, root: 7, kink: 4, tip: 1.6, sweep: 0.5, dihedral: 0.09, tipStyle: 'sharklet',
+    engine: { r: 1.24, len: 4.6, x: 5.75, drop: 1.6, ahead: 3.4 },
+    fin: { h: 5.9, root: 5.9, tip: 2.1 }, stab: { span: 6.2, root: 3.6, tip: 1.4 }, bogie: 1,
+  },
   b737: {
-    name: '737 class', note: '189 seats, twin jet',
+    name: '737 class', note: '189 seats, twin jet', nose: 'boeing', voice: 'jet',
     mass: 65000, wing: 127, thrust: 250000, vr: 141, vref: 142, roll: 27, pitch: 7,
     length: 39.5, span: 34.3, radius: 1.92, noseGear: 4.2, mainGear: 19.2, track: 5.7, belly: 1.35,
     wingAt: 13, root: 7.4, kink: 4, tip: 1.5, sweep: 0.5, dihedral: 0.11, tipStyle: 'split',
@@ -18,12 +28,39 @@ export const TYPES = {
     fin: { h: 6.6, root: 6.1, tip: 1.9 }, stab: { span: 7, root: 3.9, tip: 1.2 }, bogie: 1,
   },
   b787: {
-    name: '787 class', note: '290 seats, long-haul twin jet',
+    name: '787 class', note: '290 seats, long-haul twin jet', nose: 'smooth', voice: 'big',
     mass: 185000, wing: 377, thrust: 690000, vr: 146, vref: 144, roll: 20, pitch: 5.5,
     length: 62.8, span: 58, radius: 2.92, noseGear: 5.9, mainGear: 30.6, track: 9.8, belly: 2.1,
     wingAt: 19.5, root: 12.6, kink: 6.8, tip: 2, sweep: 0.62, dihedral: 0.11, tipStyle: 'raked',
     engine: { r: 1.82, len: 6.6, x: 9.9, drop: 2.3, ahead: 5.2 },
     fin: { h: 9.1, root: 8.9, tip: 3 }, stab: { span: 9.6, root: 5.6, tip: 1.9 }, bogie: 2,
+  },
+  atr: {
+    name: 'ATR 72 class', note: '70 seats, twin propeller', nose: 'regional', voice: 'turboprop', prop: true, high: true, vmax: 240,
+    mass: 20500, wing: 61, thrust: 74000, vr: 110, vref: 110, roll: 27, pitch: 7,
+    length: 27.2, span: 27, radius: 1.43, noseGear: 2.6, mainGear: 13.2, track: 4.1, belly: 1.05,
+    wingAt: 11.3, root: 2.7, kink: 2.6, tip: 1.6, sweep: 0.035, dihedral: 0.02, tipStyle: 'plain',
+    engine: { mount: 'wing', r: 0.62, len: 5.2, x: 4.05, drop: 0.35, ahead: 2.6, prop: 1.96, blades: 6 },
+    fin: { h: 4.7, root: 4.4, tip: 2.3 }, stab: { span: 3.7, root: 1.9, tip: 1.1, top: true }, bogie: 1,
+    wheels: [0.3, 0.17, 0.44, 0.28], windows: { pitch: 0.78, w: 0.27, h: 0.36 },
+  },
+  charter: {
+    name: 'Charter propeller', note: '9 seats, single propeller', nose: 'cowl', voice: 'propeller', prop: true, high: true, fixedGear: true, single: true, small: true, vmax: 165, square: 2.7,
+    mass: 3700, wing: 26, thrust: 13500, vr: 74, vref: 78, roll: 32, pitch: 8,
+    length: 12.7, span: 15.9, radius: 0.84, noseGear: 2.5, mainGear: 5.9, track: 3.4, belly: 0.78,
+    wingAt: 4.6, root: 1.98, kink: 1.95, tip: 1.25, sweep: 0.03, dihedral: 0.05, tipStyle: 'plain', strut: true,
+    engine: { mount: 'nose', r: 0.3, len: 1, prop: 1.35, blades: 3 },
+    fin: { h: 2.4, root: 2.2, tip: 1.15 }, stab: { span: 3.1, root: 1.45, tip: 1 }, bogie: 1,
+    wheels: [0.28, 0.2, 0.36, 0.26], windows: { pitch: 0.95, w: 0.5, h: 0.46, to: 0.62 },
+  },
+  jet: {
+    name: 'Private jet', note: '14 seats, twin jet', nose: 'pointed', voice: 'private', small: true, vmax: 280,
+    mass: 32000, wing: 90, thrust: 124000, vr: 122, vref: 121, roll: 30, pitch: 7.5,
+    length: 27.4, span: 26.5, radius: 1.2, noseGear: 3.3, mainGear: 14.9, track: 4.2, belly: 0.98,
+    wingAt: 10.2, root: 6.2, kink: 3.5, tip: 1.3, sweep: 0.52, dihedral: 0.06, tipStyle: 'sharklet',
+    engine: { mount: 'tail', r: 0.8, len: 4.1, from: 9.7 },
+    fin: { h: 3.9, root: 4.6, tip: 2.7 }, stab: { span: 4.4, root: 2.4, tip: 1.1, top: true }, bogie: 1,
+    wheels: [0.27, 0.16, 0.42, 0.26], windows: { pitch: 1.12, w: 0.62, h: 0.46, to: 0.6 },
   },
 };
 
@@ -80,6 +117,8 @@ export const LIVERIES = {
     tail: '#dc1420', engine: '#f3f3f2', tip: '#dc1420', chip: ['#dc1420', '#ffffff'], fin: [['#e9ebec', 0, 0.0, 1, 0.2, 1, 0.25, 0, 0.05]] },
   clearfield: { name: 'Clearfield', title: 'CLEARFIELD', country: 'Invented', font: '600 {s}px "Avenir Next", Futura, sans-serif', ink: '#0f5f63', body: '#f5f7f7', belly: '#c3ccd0', bellyLine: -0.7,
     tail: '#0f6f73', bands: ['#f08a24'], engine: '#0f6f73', tip: '#f08a24', windowBand: '#f08a24' },
+  private: { name: 'Private charter', title: '', country: 'Private', font: '600 {s}px sans-serif', ink: '#1c2733', body: '#f6f5f1', belly: '#1f2b3a', bellyLine: -0.42,
+    tail: '#1f2b3a', engine: '#f6f5f1', tip: '#1f2b3a', windowBand: '#b08d4a', plainHull: true, seat: '#a78f6c', chip: ['#1f2b3a', '#b08d4a'], fin: [['#b08d4a', 0, 0.2, 1, 0.5, 1, 0.57, 0, 0.27]] },
   // Paint for other traffic only: invented and untitled.
   teal: { hidden: true, name: '', title: '', font: '600 {s}px sans-serif', ink: '#134a5a', body: '#f6f8f9', belly: '#d5dde1', bellyLine: -0.7,
     tail: '#1c7c86', bands: ['#e9f3f4'], engine: '#f0f2f3', tip: '#1c7c86', windowBand: null },

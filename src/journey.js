@@ -90,7 +90,7 @@ export class Journey {
     if (!storm) this.#lose('banked too steeply', Math.max(0, Math.abs(a.bank) / DEG - 34) * 0.15 * dt);
     this.#lose('flew too fast', Math.max(0, a.ias * KT - 335) * 0.1 * dt, 25);
     this.#lose('left the route', Math.max(0, Math.abs(cross) - 900) * 0.001 * dt, 25);
-    if (a.gearPos > 0.5 && a.agl * FT > 6000) this.#lose('gear left down', 0.5 * dt, 15);
+    if (!a.type?.fixedGear && a.gearPos > 0.5 && a.agl * FT > 6000) this.#lose('gear left down', 0.5 * dt, 15);
     if (a.stallWarn) this.#lose('stall warning', 10 * dt);
   }
 

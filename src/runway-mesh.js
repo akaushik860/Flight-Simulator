@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { profile } from './runway.js';
 import { SURFACE } from './geo.js';
-import { night } from './conditions.js';
+import { night, worn } from './conditions.js';
 
 const LIGHT_LIFT = 0.6;
 
@@ -16,6 +16,13 @@ function texture(rw) {
   for (let i = 0; i < L * 3; i++) {
     g.fillStyle = `rgba(${i % 2 ? '20,20,22' : '110,110,112'},.12)`;
     g.fillRect(Math.random() * 256, Math.random() * cv.height, 3, 14);
+  }
+  // Tyre rubber, heaviest where aircraft touch down, in two broad bands beside the centre line.
+  for (const e of [0, 1]) for (let i = 0; i < 900; i++) {
+    const far = (e ? rw.d2 : rw.d1) + 170 + (Math.random() + Math.random() + Math.random()) / 3 * Math.min(900, L * 0.36), z = e ? L - far : far;
+    const x = (i % 2 ? 1 : -1) * (4.2 + (Math.random() + Math.random() - 1) * 3.4), l = 20 + Math.random() * 60;
+    g.fillStyle = `rgba(14,14,15,${0.05 + Math.random() * 0.09})`;
+    g.fillRect((x + W / 2) * sx, (z - l / 2) * sy, 0.5 * sx, l * sy);
   }
   g.fillStyle = '#eceae2';
   const mark = (x, z, w, l) => g.fillRect((x + W / 2 - w / 2) * sx, z * sy, w * sx, l * sy);
@@ -51,6 +58,12 @@ function texture(rw) {
   end(rw.ends[0].ident, rw.d1);
   g.translate(256, cv.height); g.rotate(Math.PI);
   end(rw.ends[1].ident, rw.d2);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  // Paint wears where the wheels run.
+  for (let i = 0; i < L * 0.5; i++) {
+    g.fillStyle = `rgba(52,54,56,${0.12 + Math.random() * 0.2})`;
+    g.fillRect(Math.random() * 256, Math.random() * cv.height, 1 + Math.random() * 3, 6 + Math.random() * 40);
+  }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 16;
@@ -80,7 +93,7 @@ export function buildRunway(rw, height, lift = SURFACE) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setIndex(idx);
-  const strip = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: texture(rw) }));
+  const strip = new THREE.Mesh(geo, worn(new THREE.MeshLambertMaterial({ map: texture(rw) }), 'asphalt'));
   strip.receiveShadow = true;
   strip.renderOrder = 2;
   group.add(strip);

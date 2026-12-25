@@ -23,14 +23,17 @@ export const FLAPS = [
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const approach = (v, target, step) => v + clamp(target - v, -step, step);
 
+// Share of full thrust left at `v` m/s: jets lose little, propellers a lot.
+const grip = (type, v) => (type.prop ? 1 / (1 + (v / (type.small ? 62 : 85)) ** 1.6) : Math.max(0.2, 1 - v / 450));
+
 // Angle of attack and thrust (0 to 1) that hold the 3 degree approach at `v` m/s with gear down and full flaps.
 // `flaps` is the setting the angle is for.
 export function steady(type, density, v, flaps = 3) {
   const q = 0.5 * 1.225 * density * v * v * type.wing, full = FLAPS[3], weight = type.mass * G;
   const i = Math.min(2, Math.floor(flaps)), flapLift = FLAPS[i].cl + (FLAPS[i + 1].cl - FLAPS[i].cl) * (flaps - i);
   const cl = weight * Math.cos(3 * DEG) / q;
-  const drag = q * (0.022 + 0.04 * cl * cl + full.cd + 0.02);
-  const most = type.thrust * density ** 0.7 * Math.max(0.2, 1 - v / 450);
+  const drag = q * (0.022 + 0.04 * cl * cl + full.cd + (type.fixedGear ? 0.012 : 0.02));
+  const most = type.thrust * density ** 0.7 * grip(type, v);
   return { alpha: (cl - 0.25 - flapLift) / 5.2, thrust: clamp(((drag - weight * Math.sin(3 * DEG)) / most - 0.03) / 0.97, 0, 1) };
 }
 
@@ -44,6 +47,9 @@ export class Aircraft {
     this.bumps = 0;
     // Thunderstorm gusts, 0 to 1: sudden drops and pushes on a wing.
     this.gusts = 0;
+    // Moving air in m/s, and how forgiving the aircraft is; see levels.js.
+    this.wind = new Vector3();
+    this.skill = { help: 1, sink: 7.5, bank: 12 };
     this.pos = new Vector3();
     this.vel = new Vector3();
     this.quat = new Quaternion();
@@ -77,10 +83,12 @@ export class Aircraft {
       const dist = Math.min(farthest, this.env.approachDistance(end));
       const v = (this.type.vref + 3) / KT;
       this.pos.set(end.aim.x - end.dx * dist, end.aim.elev + GEAR_HEIGHT + dist * Math.tan(3 * DEG), end.aim.z - end.dz * dist);
-      this.vel.set(end.dx * v * Math.cos(3 * DEG), -v * Math.sin(3 * DEG), end.dz * v * Math.cos(3 * DEG));
+      // Ground speed along the path that gives the right airspeed, with the nose turned into the wind.
+      const w = this.wind, on = w.x * end.dx + w.z * end.dz, over = w.x * -end.dz + w.z * end.dx, ground = on + Math.sqrt(v * v - over * over);
+      this.vel.set(end.dx * ground * Math.cos(3 * DEG), -ground * Math.sin(3 * DEG), end.dz * ground * Math.cos(3 * DEG));
       // Balanced on the path: with the controls left alone it neither sinks below nor climbs above.
       const calm = steady(this.type, this.density, v);
-      this.euler.set(calm.alpha - 3 * DEG, end.yaw, 0);
+      this.euler.set(calm.alpha - 3 * DEG, end.yaw + Math.asin(over / v), 0);
       this.flaps = 3;
       this.throttle = this.engine = calm.thrust;
       this.onGround = false;
@@ -100,15 +108,22 @@ export class Aircraft {
 
   get speed() { return this.vel.length(); }
   get density() { return Math.exp(-Math.max(0, this.pos.y) / 8500); }
+  get airspeed() { return Math.hypot(this.vel.x - this.wind.x, this.vel.y, this.vel.z - this.wind.z); }
   // Airspeed as the instruments show it, in m/s.
-  get ias() { return this.speed * Math.sqrt(this.density); }
+  get ias() { return this.airspeed * Math.sqrt(this.density); }
   get pitch() { return this.euler.x; }
   get bank() { return -this.euler.z; }
   get heading() { return ((-this.euler.y / DEG) % 360 + 360) % 360; }
   get agl() { return this.pos.y - GEAR_HEIGHT - this.env.groundHeight(this.pos.x, this.pos.z); }
 
+  // Angle between the nose and the way over the ground.
+  get slip() {
+    const s = Math.sin(this.euler.y), c = Math.cos(this.euler.y), { x, z } = this.vel;
+    return this.speed > 5 ? Math.atan2(x * c - z * s, -x * s - z * c) : 0;
+  }
+
   toggleGear() {
-    if (!this.onGround) this.gearDown = !this.gearDown;
+    if (!this.onGround && !this.type.fixedGear) this.gearDown = !this.gearDown;
   }
 
   step(dt) {
@@ -125,6 +140,7 @@ export class Aircraft {
       this.stick[k] = approach(this.stick[k], this.input[k], dt * 3);
     }
     this.throttle = clamp(this.throttle, 0, 1);
+    if (this.type.fixedGear) this.gearDown = true;
     this.engine = approach(this.engine, this.throttle, dt * 0.28);
     this.flapPos = approach(this.flapPos, this.flaps, dt * 0.45);
     this.gearPos = approach(this.gearPos, this.gearDown ? 1 : 0, dt * 0.3);
@@ -136,13 +152,13 @@ export class Aircraft {
     const right = new Vector3(1, 0, 0).applyQuaternion(this.quat);
     const up = new Vector3(0, 1, 0).applyQuaternion(this.quat);
     const fwd = new Vector3(0, 0, -1).applyQuaternion(this.quat);
-    const v = this.speed;
+    const flow = this.vel.clone().sub(this.wind), v = flow.length();
     const rho = 1.225 * this.density;
     const { mass: MASS, wing: WING, thrust: THRUST } = this.type;
     const qS = 0.5 * rho * v * v * WING;
-    const vf = this.vel.dot(fwd);
-    this.alpha = v > 5 ? Math.atan2(-this.vel.dot(up), vf) : 0;
-    this.beta = v > 5 ? Math.atan2(this.vel.dot(right), Math.abs(vf)) : 0;
+    const vf = flow.dot(fwd);
+    this.alpha = v > 5 ? Math.atan2(-flow.dot(up), vf) : 0;
+    this.beta = v > 5 ? Math.atan2(flow.dot(right), Math.abs(vf)) : 0;
 
     const i = Math.min(2, Math.floor(this.flapPos));
     const f = this.flapPos - i;
@@ -154,20 +170,20 @@ export class Aircraft {
     const past = Math.max(0, Math.abs(a) - STALL);
     if (past > 0) cl *= Math.max(0.25, 1 - past * 3.5);
     if (this.spoiler) cl *= this.onGround ? 0.25 : 0.8;
-    const cd = 0.022 + 0.04 * cl * cl + flapCd + 0.02 * this.gearPos
+    const cd = 0.022 + 0.04 * cl * cl + flapCd + (this.type.fixedGear ? 0.012 : 0.02) * this.gearPos
       + (this.spoiler ? 0.055 : 0) + past * 1.6 + Math.abs(this.beta) * 0.12;
     this.stalled = !this.onGround && a > STALL;
     this.stallWarn = !this.onGround && a > STALL - 3 * DEG;
 
     const force = new Vector3();
     if (v > 1) {
-      const dir = this.vel.clone().divideScalar(v);
+      const dir = flow.divideScalar(v);
       const lift = right.clone().cross(dir).normalize();
       force.addScaledVector(lift, qS * cl).addScaledVector(dir, -qS * cd);
       force.addScaledVector(right, -qS * 0.9 * this.beta);
       this.lift = qS * cl;
     } else this.lift = 0;
-    const lapse = (rho / 1.225) ** 0.7 * Math.max(0.2, 1 - v / 450);
+    const lapse = (rho / 1.225) ** 0.7 * grip(this.type, v);
     const thrust = this.reversing ? -0.3 * THRUST : THRUST * (0.03 + 0.97 * this.engine) * lapse * (this.spool[0] + this.spool[1]) / 2;
     force.addScaledVector(fwd, thrust);
     this.gLoad = this.onGround ? 1 : force.dot(up) / (MASS * G);
@@ -231,14 +247,14 @@ export class Aircraft {
   // Help for the flare: close above a runway or just short of one, wheels down and wings nearly
   // level, the descent slows and a low nose comes up by itself. A dive gets no help.
   #cushion(dt) {
-    const h = this.agl;
-    if (!this.hasFlown || h > 45 || this.gearPos < 0.95 || Math.abs(this.bank) > 15 * DEG) return;
+    const h = this.agl, { help } = this.skill;
+    if (!help || !this.hasFlown || h > 45 || this.gearPos < 0.95 || Math.abs(this.bank) > 15 * DEG) return;
     const extra = -this.vel.y - (1.8 + Math.max(0, h) * 0.13);
     if (extra <= 0 || this.vel.y < -13) return;
     const { x, z } = this.pos;
     if (!this.env.runwayAt(x, z) && !(this.approachGuide()?.dist < 700)) return;
-    this.vel.y += Math.min(6, extra * 2.5) * dt;
-    if (h < 25 && this.pitch < 1 * DEG) this.quat.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 3 * DEG * dt));
+    this.vel.y += Math.min(6, extra * 2.5) * help * dt;
+    if (h < 25 && this.pitch < 1 * DEG) this.quat.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 3 * DEG * Math.min(1.3, help) * dt));
   }
 
   #ground(accel, dt) {
@@ -252,6 +268,14 @@ export class Aircraft {
     const steer = clamp(s.yaw + s.roll * 0.6, -1, 1);
     const turnRate = Math.min(Math.abs(along) * 0.13, 0.62, 14 / Math.max(12, Math.abs(along)));
     e.y -= steer * turnRate * 0.5 * Math.sign(along) * dt;
+
+    const { wind } = this;
+    if (wind.x || wind.z) {
+      // The tail acts like a weathervane, so a crosswind turns the nose towards it; tyres that slide
+      // sideways after a landing pull the nose back in line with the way the aircraft is going.
+      e.y += (wind.x * side.x + wind.z * side.z) * 0.0032 * clamp(along / 30, 0, 1) * dt;
+      if (along > 15) e.y -= Math.atan2(across, along) * 2.6 * dt;
+    }
 
     const lifting = s.pitch > 0.1 && along > this.type.vr / KT * 0.8;
     const pitchRate = lifting ? s.pitch * 4 * DEG : -3 * DEG;
@@ -305,10 +329,10 @@ export class Aircraft {
     if (sink <= 0 && slope < 0.12) return;
     if (slope > 0.12) return this.#crash('Flew into terrain');
     if (this.gearPos < 0.95) return this.#crash('Landing gear was not down');
-    if (sink > 7.5) return this.#crash(`Touched down too hard: ${Math.round(sink * FPM)} ft/min`);
-    if (Math.abs(this.bank) > 12 * DEG) return this.#crash('Wing hit the ground');
+    if (sink > this.skill.sink) return this.#crash(`Touched down too hard: ${Math.round(sink * FPM)} ft/min`);
+    if (Math.abs(this.bank) > this.skill.bank * DEG) return this.#crash('Wing hit the ground');
     if (this.pitch < -3 * DEG) return this.#crash('Nose hit the ground first');
-    if (Math.abs(this.beta) > 14 * DEG) return this.#crash('Landed sideways');
+    if (Math.abs(this.slip) > 14 * DEG) return this.#crash('Landed sideways');
 
     this.onGround = true;
     this.pos.y = groundHeight(x, z) + GEAR_HEIGHT;

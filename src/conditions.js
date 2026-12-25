@@ -27,6 +27,40 @@ export function mixWeather(wet, rage, tall = false) {
 }
 
 const HASH = 'float lh(vec2 p){ p = mod(p, 512.); vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }';
+// The same, plus soft noise between whole numbers.
+export const NOISE = `${HASH}
+  float ln(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    return mix(mix(lh(i), lh(i + vec2(1, 0)), f.x), mix(lh(i + vec2(0, 1)), lh(i + vec2(1, 1)), f.x), f.y); }`;
+
+// Wear on flat ground, fading out with distance. `concrete` has slabs with joints and oil stains,
+// `asphalt` has grain and patches, `grass` has blades and tufts. `mixed` picks slabs where the paint is light.
+const WEAR = {
+  slabs: `vec2 sl = vSpot.xz / 7.5, sf = fract(sl), sw = max(fwidth(sl), 1e-4);
+    float joint = max(1. - smoothstep(.012, .012 + sw.x, min(sf.x, 1. - sf.x)), 1. - smoothstep(.012, .012 + sw.y, min(sf.y, 1. - sf.y))) * (1. - smoothstep(.12, .5, max(sw.x, sw.y)));
+    float stain = smoothstep(.62, .9, ln(vSpot.xz / 9.)) * .16 + smoothstep(.7, .95, ln(vSpot.xz / 2.3 + 40.)) * .1;
+    float slab = (1. - .3 * joint) * (1. - stain) * (.95 + .1 * lh(floor(sl)));`,
+  tar: `float tar = .88 + .12 * ln(vSpot.xz / 17.) + .1 * ln(vSpot.xz / 3.1) + (lh(floor(vSpot.xz * 14.)) - .5) * .16 * (1. - smoothstep(25., 110., wd));`,
+};
+const WEARS = {
+  asphalt: `${WEAR.tar} diffuseColor.rgb *= tar;`,
+  concrete: `${WEAR.slabs} diffuseColor.rgb *= slab;`,
+  mixed: `${WEAR.tar}${WEAR.slabs} diffuseColor.rgb *= mix(tar, slab, smoothstep(.15, .22, diffuseColor.g));`,
+  grass: `float blade = (ln(vSpot.xz * 2.2) - .5) * (1. - smoothstep(40., 260., wd)), tuft = (ln(vSpot.xz / 4.) - .5) * (1. - smoothstep(200., 1400., wd)), patchy = ln(vSpot.xz / 37.) - .5;
+    diffuseColor.rgb *= 1. + blade * .34 + tuft * .28 + patchy * .3;
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.16, 1.02, .72), smoothstep(.0, .4, patchy + tuft * .5) * .6);`,
+};
+export function worn(material, kind) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSpot;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = (modelMatrix * vec4(position, 1.)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSpot;\n${NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat wd = length(vViewPosition); ${WEARS[kind]}`);
+  };
+  material.customProgramCacheKey = () => `worn ${kind}`;
+  return material;
+}
 
 // Lights windows on the walls of a building material after dark.
 // `glass` also draws the panes as dark glass by day.
@@ -38,7 +72,8 @@ export function litWindows(material, share = 0.45, glass = false) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 spot = vec4(position, 1.); vFace = normal;
         #ifdef USE_INSTANCING
-          spot = instanceMatrix * spot; vFace = mat3(instanceMatrix) * normal;
+          spot = instanceMatrix * spot; mat3 turn = mat3(instanceMatrix);
+          vFace = turn * (normal / vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2])));
         #endif
         vSpot = (modelMatrix * spot).xyz;`);
     shader.fragmentShader = shader.fragmentShader

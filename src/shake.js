@@ -23,6 +23,9 @@ export class Shake {
     this.was = 0;
     // Some landings are gusty, others calm; bad weather makes gusts more likely.
     this.gust = Math.random();
+    // Set from the difficulty: scales the bumps, and adds some in any weather.
+    this.scale ??= 1;
+    this.base ??= 0;
     this.v = null;
     Object.assign(this, { x: 0, y: 0, pitch: 0, roll: 0, yaw: 0 });
   }
@@ -36,7 +39,7 @@ export class Shake {
     const low = agl < 1200 ? (0.15 + (landing ? this.gusty(weather) : 0)) * (1 - agl / 1200) : 0;
     // A calm landing stays calm: bumpy patches fade out on the way down.
     const calm = landing && !this.gusty(weather) ? Math.min(1, agl / 1200) : 1;
-    return Math.min(1, 0.3 * (0.5 + calm / 2) + low + patch * calm + weather * 0.65);
+    return Math.min(1, (0.3 * (0.5 + calm / 2) + low + patch * calm + weather * 0.65) * this.scale + this.base);
   }
 
   touch(sink) { this.fall -= 0.5 + sink * 0.55; this.kick = 1; }

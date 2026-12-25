@@ -58,7 +58,7 @@ button[aria-pressed=true] { background: #3a5564; } .seg button[aria-pressed=true
 .slot small { display: block; color: var(--dim); font-size: 12px; font-weight: 500; } .slot strong { display: block; font-size: 16px; } .slot span { color: var(--dim); font-size: 13px; font-weight: 400; }
 #searchLabel { margin-top: 14px; }
 .kit { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; } .kit label { margin: 0; } .kit span { color: var(--dim); font-size: 13px; } .kit select { padding: 7px 10px; }
-.trio label { flex: 1; font-size: 13px; } .trio select { display: block; width: 100%; margin-top: 4px; }
+#levelNote { margin: -4px 0 12px; color: var(--dim); font-size: 13px; } .trio label { flex: 1; font-size: 13px; } .trio select { display: block; width: 100%; margin-top: 4px; }
 #liveryChip { width: 34px; height: 24px; border-radius: 4px; border: 1px solid #546772; } .kit > label[for] { width: 58px; }
 #nav { position: absolute; left: 14px; top: 14px; width: 292px; padding: 11px 14px; background: var(--panel); border-radius: 6px; font-size: 14px; }
 #nav dl { display: none; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; } #nav.trip dl { display: grid; } #nav dt { color: var(--dim); } #nav dd { margin: 0; font-weight: 600; }
@@ -84,7 +84,6 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 #cardPic { display: block; width: min(100%, 448px, calc((100vh - 170px) * 0.8)); aspect-ratio: 4 / 5; margin: 0 auto 14px; } #cardNote { margin-bottom: 12px; font-weight: 600; text-align: center; } #card .row { justify-content: center; max-width: 480px; }
 #insta { margin: 12px 0 0; font-size: 14px; } #insta a, #feedback p a { color: var(--text); font-weight: 600; } #insta a { display: inline-block; padding: 5px 0; }
 .button { font-weight: 600; color: var(--text); background: #24323b; border-radius: 5px; padding: 11px 18px; text-decoration: none; } .button:hover { background: #31434e; }
-#news { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; padding: 9px 6px 9px 12px; border-radius: 6px; background: #17415a; font-size: 14px; line-height: 1.4; } #news span { flex: 1; } #news button { padding: 2px 10px; background: none; font-size: 19px; line-height: 1.1; }
 #daily { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 12px; background: #1b262d; border-radius: 6px; } #daily > div { flex: 1; min-width: 0; line-height: 1.35; } #daily small { display: block; color: var(--go); font-size: 12.5px; font-weight: 600; } #daily strong { display: block; font-size: 15px; } #daily div > span { color: var(--dim); font-size: 13px; } #daily button { padding: 9px 16px; }
 #menu .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; } #menu .head h1 { margin: 0; }
 #home { display: flex; align-items: center; gap: 7px; flex: none; min-height: 40px; padding: 0 13px 0 10px; border-radius: 99px; background: #ffc629; color: #211a3a; font-size: 14px; font-weight: 700; text-decoration: none; } #home:hover { background: #ffd65e; } #home svg { width: 27px; height: 17px; } .touch #menu .head { margin-bottom: 10px; } .touch #menu .head h1 { margin: 0; white-space: nowrap; } .touch.tall #menu .head h1 { font-size: clamp(20px, 6.4vw, 26px); }
@@ -129,6 +128,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 #tKeys button { padding: 2px; white-space: nowrap; } #touch button small { display: block; font: 600 11px Menlo, Consolas, monospace; } #touch button.lit small { color: var(--ok); }
 .touch #hud button:active, .touch #hud button.held, .touch #hud button[aria-pressed=true] { background: #3a7a9a99; }
 #tTop { position: absolute; top: var(--t); right: var(--r); display: flex; gap: 6px; } #tTop button { min-width: 54px; }
+#tReset { position: absolute; top: calc(var(--t) + 46px); right: calc(var(--r) + 184px); } .touch #hud #tReset { background: #ffd54fe6; color: #14191d; text-shadow: none; }
 #lever { position: absolute; left: var(--l); bottom: var(--b); width: 48px; height: 146px; background: var(--glass); border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
 #leverFill { position: absolute; left: 0; right: 0; bottom: 8%; height: 84%; background: #5dff8f4d; transform-origin: bottom; transform: scaleY(0); }
 #leverKnob { position: absolute; left: 4px; right: 4px; height: 24px; margin-bottom: -12px; border-radius: 5px; background: #eef3f5b3; }
@@ -150,7 +150,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 @media (max-width: 739px) { .touch:not(.tall) #mapSlim { display: none !important; } }
 @media (min-width: 740px) and (min-height: 600px) { .touch #deck .slim { height: 110px; } .touch #pfdSlim { width: 361px; } .touch #mapSlim { width: 134px; } .touch #caption, .touch #hud.inside #caption { bottom: calc(var(--b) + 117px); } }
 .touch.tall #deck { left: 50%; bottom: calc(var(--b) + 153px); }
-.touch.tall .stop select { width: 118px; padding: 8px; } .touch.tall .slot strong { font-size: 14.5px; } .touch.tall #tTop { flex-direction: column; }
+.touch.tall .stop select { width: 118px; padding: 8px; } .touch.tall .slot strong { font-size: 14.5px; } .touch.tall #tTop { flex-direction: column; } .touch.tall #tReset { top: auto; right: auto; left: var(--l); bottom: calc(var(--b) + 290px); }
 .touch.tall #nav { width: calc(100vw - var(--l) - var(--r) - 62px); max-width: 340px; } .touch.tall #nav button { padding: 2px 7px; font-size: 12px; min-height: 36px; }
 .touch.tall #caption, .touch.tall #hud.inside #caption { left: 50%; bottom: calc(var(--b) + 239px); width: max-content; max-width: min(420px, calc(100vw - 20px)); }
 .touch.tall #hint, .touch.tall #hud:has(#nav.trip) #hint { left: 10px; right: 10px; top: calc(var(--t) + 92px); } .touch.tall #hud:has(#nav.trip) #hint { top: calc(var(--t) + 132px); }
@@ -180,6 +180,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   </div>
   <div id="touch">
     <div id="tTop"><button data-key="KeyC">View</button><button data-key="KeyP">Pause</button></div>
+    <button id="tReset" data-key="ResetView" hidden>Reset view</button>
     <div id="lever" aria-label="Thrust lever"><div id="leverFill"></div><div id="leverKnob"></div><span id="leverText"></span></div>
     <div id="tKeys">
       <button data-key="KeyV">Flaps −</button><button data-key="KeyF">Flaps +<small id="tFlaps"></small></button>
@@ -192,7 +193,6 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 </div>
 <section id="menu" class="sheet">
   <div class="head"><h1>Clearfield Flight</h1><!--HOME--></div>
-  <div id="news" role="status" hidden><span></span><button aria-label="Close this note">×</button></div>
   <div id="daily"><div><small>Daily challenge: <span id="dLevel"></span></small><strong id="dName"></strong><span id="dMore"></span></div><button id="dGo">Play</button></div>
   <button id="bOpen" aria-expanded="false" aria-controls="board" hidden><svg viewBox="0 0 26 18" aria-hidden="true"><path d="M2 16 1 4l6.5 5L13 1l5.5 8L25 4l-1 12z"/></svg><span id="bLead">Daily leaderboard</span><b>Leaderboard</b></button>
   <div class="seg" role="group" aria-label="Flight type"><button data-trip="free">Free flight</button><button data-trip="route">Airport to airport</button></div>
@@ -207,14 +207,15 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="kit"><label for="livery">Airline</label><select id="livery"></select><i id="liveryChip"></i></div>
   <div class="kit"><label for="type">Aircraft</label><select id="type"></select><span id="typeNote"></span></div>
   <div class="kit trio"><label>Time<select id="time"></select></label><label>Weather<select id="weather"></select></label><label>Pace<select id="pace"></select></label></div>
-  <div class="kit trio"><label>Take-off starts at<select id="begin"></select></label></div>
+  <div class="kit trio"><label>Difficulty<select id="level"></select></label><label>Take-off starts at<select id="begin"></select></label></div>
+  <p id="levelNote"></p>
   <p id="summary" class="onlytrip"></p>
   <div id="menuError" class="error" role="alert" hidden></div>
   <div class="row notrip"><button class="main" data-start="takeoff">Take off</button><button data-start="approach">Practise landing</button></div>
   <div class="row onlytrip"><button class="main" data-start="route">Start flight</button></div>
   <details><summary>Controls</summary><dl class="keys bytouch">
     <dt>Lever</dt><dd>Slide for thrust, up to 30% while taxiing</dd><dt>Stick</dt><dd>Down lifts the nose, up lowers it, sideways banks. Steers on the ground</dd>
-    <dt>Brake</dt><dd>Hold to brake. After landing it also reverses the engines</dd><dt>View</dt><dd>Chase, cockpit, window seat, orbit, tower. Drag to look around, pinch to zoom</dd>
+    <dt>Brake</dt><dd>Hold to brake. After landing it also reverses the engines</dd><dt>View</dt><dd>Chase, cockpit, window seat, orbit, tower. Drag to look around, pinch to zoom. Reset view goes back to the start</dd>
     <dt>Screen</dt><dd>Turn the phone sideways for a wider view</dd>
   </dl><dl class="keys bykey">
     <dt>W / S</dt><dd>Throttle up / down, up to 30% while taxiing</dd><dt>↓ / ↑</dt><dd>Nose up / down</dd><dt>← / →</dt><dd>Bank left / right</dd>

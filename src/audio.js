@@ -2,8 +2,20 @@
 import { Music } from './music.js';
 import { bark } from './ptu.js';
 
+// Engine sounds by aircraft: loudness of the exhaust roar, the rush of air and the turbine whine, and how
+// deep or high they sit. `prop` is the note of the propeller blades passing, in Hz at full speed.
+const VOICES = {
+  jet: { roar: 1, rush: 1, deep: 1, whine: 1, high: 1, buzz: 1, fan: 0.1 },
+  big: { roar: 1.25, rush: 1.1, deep: 0.72, whine: 0.75, high: 0.62, buzz: 0.8, fan: 0.12 },
+  private: { roar: 0.62, rush: 0.7, deep: 1.45, whine: 0.85, high: 1.75, buzz: 0.25, fan: 0.17 },
+  turboprop: { roar: 0.34, rush: 0.4, deep: 0.9, whine: 0.4, high: 2.3, buzz: 0, fan: 0.03, prop: 118, twin: true, volume: 0.68 },
+  propeller: { roar: 0.22, rush: 0.32, deep: 1.1, whine: 0.34, high: 2, buzz: 0, fan: 0.02, prop: 96, volume: 0.76 },
+};
+
 export class Sound {
-  constructor() { this.on = true; }
+  constructor() { this.on = true; this.voice = VOICES.jet; }
+
+  setVoice(name) { this.voice = VOICES[name] ?? VOICES.jet; }
 
   start() {
     if (this.ctx) return this.ctx.resume();
@@ -49,6 +61,25 @@ export class Sound {
     const bf = c.createBiquadFilter(); bf.type = 'lowpass'; bf.frequency.value = 420;
     this.buzz.connect(bf).connect(this.buzzGain).connect(this.outside);
     this.buzz.start();
+    // Air through the fan blades: a hiss gathered round one note, which climbs with power.
+    this.fan = noise('bandpass', 900); this.fan.f.Q.value = 9;
+    // Propellers: a rich low note for each side, slightly apart so they beat against each other, and air
+    // chopped at the same rate.
+    const wave = c.createPeriodicWave(new Float32Array(12), new Float32Array([0, 1, 0.8, 0.66, 0.5, 0.42, 0.3, 0.24, 0.17, 0.12, 0.09, 0.06]));
+    this.propTone = c.createBiquadFilter(); this.propTone.type = 'lowpass'; this.propGain = c.createGain(); this.propGain.gain.value = 0;
+    this.propTone.connect(this.propGain).connect(this.outside);
+    this.props = [-0.4, 0.4].map((side) => {
+      const o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner();
+      o.setPeriodicWave(wave); p.pan.value = side; g.gain.value = 0.5;
+      o.connect(g).connect(p).connect(this.propTone);
+      o.start();
+      return { o, g };
+    });
+    const chop = c.createBufferSource(), chopF = c.createBiquadFilter(), chopG = c.createGain();
+    chop.buffer = buf; chop.loop = true; chopF.type = 'bandpass'; chopF.frequency.value = 520; chopF.Q.value = 0.6; chopG.gain.value = 0;
+    this.props[0].o.connect(chopG.gain);
+    chop.connect(chopF).connect(chopG).connect(this.propTone);
+    chop.start();
     this.air = noise('bandpass', 420);
     this.motor = c.createOscillator(); this.motorGain = c.createGain();
     this.motor.type = 'triangle'; this.motor.frequency.value = 210; this.motorGain.gain.value = 0;
@@ -66,20 +97,33 @@ export class Sound {
     set(this.pump.gain, a.onGround && !a.crashed ? [0.5, 0.4, 0.75][inside] : 0);
     const e = a.crashed ? 0 : a.engine, v = a.speed;
     const rev = a.reversing ? 0.35 : 0;
+    const k = this.voice;
     const run = a.crashed ? 0 : (a.spool[0] + a.spool[1]) / 2;
-    set(this.roar.g.gain, run * (0.75 + e * 0.55 + rev));
-    set(this.roar.f.frequency, 120 + run * 160 + e * 700 + rev * 500);
-    set(this.rush.g.gain, run * (0.55 + e * 0.4 + rev * 0.5));
-    set(this.rush.f.frequency, 250 + run * 380 + e * 700);
+    set(this.roar.g.gain, k.roar * run * (0.75 + e * 0.55 + rev));
+    set(this.roar.f.frequency, k.deep * (120 + run * 160 + e * 700 + rev * 500));
+    set(this.rush.g.gain, k.rush * run * (0.55 + e * 0.4 + rev * 0.5));
+    set(this.rush.f.frequency, k.deep * (250 + run * 380 + e * 700));
+    set(this.fan.g.gain, k.fan * run * (0.6 + e));
+    set(this.fan.f.frequency, k.high * (500 + run * 500 + e * 1500));
     this.whines.forEach(({ o, g }, i) => {
       const s = a.crashed ? 0 : a.spool[i];
-      set(o.frequency, 60 + s ** 1.4 * 460 * (1 + i * 0.012) + e * 800);
-      set(g.gain, Math.min(1, s * 3) * (0.09 + e * 0.02));
+      set(o.frequency, k.high * (60 + s ** 1.4 * 460 * (1 + i * 0.012) + e * 800));
+      set(g.gain, k.whine * Math.min(1, s * 3) * (0.09 + e * 0.02));
     });
+    // Governors hold propellers near one speed: power changes their force far more than their note.
+    set(this.propGain.gain, k.prop ? k.volume * Math.min(1, run * 1.5) * (0.5 + e * 0.75 + rev) : 0);
+    if (k.prop) {
+      set(this.propTone.frequency, 260 + run * 240 + e * 1500 + rev * 900);
+      this.props.forEach(({ o, g }, i) => {
+        const s = a.crashed ? 0 : a.spool[i];
+        set(o.frequency, 8 + k.prop * s * (0.74 + 0.26 * Math.min(1, e * 1.6)) * (i ? 1.011 : 1));
+        set(g.gain, i && !k.twin ? 0 : 0.5 * Math.min(1, s * 3));
+      });
+    }
     set(this.wind.g.gain, Math.min(0.22, (v / 200) ** 2 * 0.35));
     set(this.outside.frequency, [20000, 3000, 1300][inside]);
     set(this.buzz.frequency, 30 + run * 24 + e * 62);
-    set(this.buzzGain.gain, run * (0.03 + e * e * 0.16));
+    set(this.buzzGain.gain, k.buzz * run * (0.03 + e * e * 0.16));
     set(this.air.g.gain, inside && !a.crashed ? 0.16 : 0);
     const flaps = Math.abs(a.flapPos - a.flaps) > 0.01, gear = a.gearPos > 0.01 && a.gearPos < 0.99;
     set(this.motorGain.gain, !a.crashed && (flaps || gear) ? (inside ? 0.05 : 0.02) : 0);

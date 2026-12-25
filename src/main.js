@@ -4,6 +4,7 @@ import { buildPlane, setEnvironment } from './plane.js';
 import { RealScenery, fetchElevation } from './real-scenery.js';
 import { TIMES, WEATHER, night } from './conditions.js';
 import { TYPES, LIVERIES } from './fleet.js';
+import { LEVELS, windFor, windOver, gustiness } from './levels.js';
 import { Route } from './route.js';
 import { Autopilot } from './autopilot.js';
 import { advise } from './coach.js';
@@ -14,7 +15,7 @@ import { Aircraft, KT, FT, FPM, DEG, scoreLanding } from './physics.js';
 import { Hud, flapName } from './hud.js';
 import { Sound } from './audio.js';
 import { Taxi } from './taxi.js';
-import { track } from './stats.js';
+import { track, startCounting } from './stats.js';
 import { Feedback } from './feedback.js';
 import { Sky, ROOM, AROUND } from './sky.js';
 import { challenge, dayOf, record, standing } from './daily.js';
@@ -66,8 +67,7 @@ const sound = new Sound();
 const bob = new Shake();
 const ptu = new Ptu();
 const sky = new Sky();
-const fromOldLink = location.hash.startsWith('#from=');
-if (fromOldLink) {
+if (location.hash.startsWith('#from=')) {
   for (const [key, value] of Object.entries(arriving(location.hash))) if (load(key, null) === null) save(key, value);
   history.replaceState(null, '', location.pathname);
 }
@@ -79,7 +79,7 @@ scene.add(cockpit.group);
 const CAMS = ['Chase', 'Cockpit', 'Window seat', 'Orbit', 'Tower'], COCKPIT = 1, SEAT = 2, ORBIT = 3, TOWER = 4;
 const inside = () => (cam === COCKPIT || cam === SEAT) && state !== 'menu' && state !== 'loading';
 // Where the head points inside the aircraft, away from its resting direction.
-const look = { yaw: 0, pitch: 0 };
+const look = { yaw: 0, pitch: 0 }, turned = () => Math.abs(look.yaw) + Math.abs(look.pitch) > 0.02;
 let cam = 0, state = 'menu', mode = 'takeoff', runwayEnd = null, time = 0, shake = 0;
 const orbit = { yaw: 0.7, pitch: 0.18, dist: 48 };
 const camPos = new THREE.Vector3();
@@ -133,7 +133,11 @@ function show(id) {
 }
 
 // Menu choices. Airports are database rows; null means Clearfield.
-const choice = { trip: 'free', slot: 'from', from: index.find('VABB'), to: index.find('VAPO'), type: 'a320', livery: 'indigo', time: 'day', weather: 'changing', pace: 'quick', begin: 'gate' };
+const choice = { trip: 'free', slot: 'from', from: index.find('VABB'), to: index.find('VAPO'), type: 'a320', livery: 'indigo', time: 'day', weather: 'changing', pace: 'quick', begin: 'gate', level: load('level', 'medium') };
+if (!(choice.level in LEVELS)) choice.level = 'medium';
+let daily = null;
+// The daily challenge is the same for everyone.
+const level = () => (daily ? LEVELS.medium : LEVELS[choice.level]);
 let loadStart = 0, loadFailures = 0, routeReady = true, afterLoad = null, loadToken = 0;
 
 const place = (r) => (r ? `${r[0]}${r[1] ? ` / ${r[1]}` : ''}` : 'Works offline');
@@ -167,6 +171,7 @@ function refreshMenu() {
   $('searchLabel').textContent = !trip ? 'Find an airport' : choice.slot === 'from' ? 'Find a departure airport' : 'Find an arrival airport';
   $('offline').hidden = trip;
   $('typeNote').textContent = TYPES[choice.type].note;
+  $('levelNote').textContent = LEVELS[choice.level].note;
   $('summary').textContent = '';
   if (trip) {
     if (choice.from === choice.to) $('summary').textContent = 'Choose two different airports.';
@@ -203,11 +208,12 @@ function relight() {
 
 function applyConditions() {
   world.setConditions(choice.time, choice.weather);
+  craft.skill = level();
   renderer.toneMappingExposure = world.exposure;
-  craft.rough = world.weather.rough;
+  craft.rough = Math.min(1, world.weather.rough * level().air + level().base);
   craft.wet = world.weather.rain > 0;
   relight();
-  for (const id of ['time', 'weather', 'pace', 'begin']) $(id).value = choice[id];
+  for (const id of ['time', 'weather', 'pace', 'begin', 'level']) $(id).value = choice[id];
 }
 
 function cycle(id, set) {
@@ -220,7 +226,51 @@ function cycle(id, set) {
 function dress() {
   setPlane(choice.type, choice.livery);
   craft.type = TYPES[choice.type];
+  sound.setVoice(craft.type.voice);
 }
+
+// Private aircraft wear private colours unless the player picks an airline; the airline comes back after.
+let airline = null;
+function changeType(type) {
+  const small = TYPES[type].small, was = TYPES[choice.type].small;
+  if (small && !was) { airline = choice.livery; choice.livery = 'private'; }
+  else if (!small && was && choice.livery === 'private') choice.livery = airline ?? 'indigo';
+  choice.type = type;
+  dress();
+}
+
+// Wind over the runway in use. It swings round to the runway ahead while the aircraft is still high.
+const wind = { side: 1, t: 0, now: new THREE.Vector3(), called: false };
+function setWind(end) {
+  const l = level();
+  wind.side = Math.random() < 0.5 ? 1 : -1;
+  wind.called = false;
+  const w = windOver(end, l, wind.side, TYPES[choice.type]);
+  wind.now.set(w.x, 0, w.z);
+  craft.wind.copy(wind.now);
+  craft.skill = l;
+  bob.scale = l.air;
+  bob.base = l.base * 0.6;
+}
+function windStep(dt) {
+  const l = level();
+  if (!l.wind) return;
+  // Sheltered between the buildings while taxiing.
+  if (taxi) return craft.wind.set(0, 0, 0);
+  wind.t += dt;
+  if (route && !craft.onGround && craft.agl > 500 && nav?.at?.s > CLIMB) {
+    const w = windOver(route.end, l, wind.side, craft.type), k = Math.min(1, dt * 0.05);
+    wind.now.x += (w.x - wind.now.x) * k; wind.now.z += (w.z - wind.now.z) * k;
+  }
+  v1.copy(wind.now).multiplyScalar(gustiness(wind.t, l.veer, craft.agl));
+  craft.wind.lerp(v1, Math.min(1, dt * 1.5));
+}
+const windText = () => {
+  const l = level(), end = route && craft.hasFlown ? route.end : runwayEnd;
+  if (!l.wind || !end) return '';
+  const { x, z } = wind.now, from = x * -end.dz + z * end.dx > 0 ? 'left' : 'right';
+  return ` Wind from the ${from}, ${windFor(l, craft.type)} knots${l.veer > 0.2 ? ', gusting' : ''}.`;
+};
 
 function fail(text) {
   toMenu();
@@ -243,8 +293,10 @@ function prepare(m) {
   } else if (real) { scenery.prefer = prefer; scenery.recentre(from[5], from[6]); }
   world.scenery.target = m === 'route' ? choice.to?.[0] ?? null : null;
   craft.type = TYPES[choice.type];
+  sound.setVoice(craft.type.voice);
   endFlightAids();
   runwayEnd = craft.env.airport.runways.flatMap((r) => r.ends)[+$('rwy').value];
+  setWind(runwayEnd);
   craft.reset(m === 'approach' ? 'approach' : 'takeoff', runwayEnd, shortFinal());
   route = null;
   routeReady = true;
@@ -310,7 +362,8 @@ function skyStep(dt) {
     world.setWeather(sky.step(dt, craft, pr));
     if (Math.abs(night.value - lit) > 0.03) relight();
   }
-  craft.gusts = world.weather.storm;
+  craft.gusts = world.weather.storm * level().gusts;
+  windStep(dt);
   craft.wet = world.weather.rain > 0.1;
   const storm = changing ? sky.storm : null;
   world.tower.place(storm?.at, storm ? Math.max(world.scenery.cloudBase, craft.env.fallback ?? 0) : 0);
@@ -367,6 +420,7 @@ function toMenu() {
   state = 'menu';
   const { env } = craft;
   if (world.scenery instanceof RealScenery) world.scenery.recentre(env.airport.lat, env.airport.lon);
+  craft.wind.set(0, 0, 0);
   craft.reset('takeoff', env.airport.runways[0].ends[0]);
   refreshMenu();
   show('menu');
@@ -376,7 +430,7 @@ function start() {
   // Elevation has now arrived, so heights and approach clearance are final.
   craft.reset(mode === 'approach' ? 'approach' : 'takeoff', runwayEnd, shortFinal());
   route?.reset();
-  pathway.setRoute(route);
+  pathway.setRoute(level().gates ? route : null);
   bob.reset();
   ptu.reset();
   trip = { journey: new Journey(), takeoff: mode !== 'approach', called: {}, agl: Infinity, welcomed: mode === 'approach' };
@@ -444,12 +498,12 @@ function skipTaxi(text = '') {
 
 function startEngines() {
   if (!taxi || taxi.phase !== 'gate') return;
-  if (taxi.start()) say('Starting the right engine, then the left', 4);
+  if (taxi.start()) say(craft.type.single ? 'Starting the engine' : 'Starting the right engine, then the left', 4);
 }
 
 function pushBack() {
   if (taxi.engines === 'on') return taxi.push();
-  say(taxi.engines === 'off' ? by('Press E to start the engines first', 'Tap Start engines first') : 'Wait until both engines are running', 3);
+  say(taxi.engines === 'off' ? by('Press E to start the engines first', 'Tap Start engines first') : craft.type.single ? 'Wait until the engine is running' : 'Wait until both engines are running', 3);
 }
 
 function toggleAutopilot() {
@@ -524,7 +578,7 @@ function skipAhead() {
   const q = route.at(target, ground.pr);
   if (arrival) sky.skip(route, ground.pr);
   craft.pos.set(q.x, q.h + 3.4, q.z);
-  const v = (arrival ? 200 : 250) / KT / Math.sqrt(craft.density);
+  const v = (arrival ? Math.min(200, craft.type.vref + 62) : Math.min(250, craft.type.vmax ?? 250)) / KT / Math.sqrt(craft.density);
   craft.vel.set(Math.cos(q.th) * v, q.slope * v, Math.sin(q.th) * v);
   craft.euler.set(0.04, -q.th - Math.PI / 2, 0);
   craft.quat.setFromEuler(craft.euler);
@@ -610,7 +664,6 @@ $('cardClose').addEventListener('click', () => $('card').close());
 $('share').addEventListener('click', openCard);
 
 // The daily challenge borrows the menu's choices and gives them back afterwards.
-let daily = null;
 function startDaily() {
   const c = challenge(dayOf()), runways = [$('rwy').value, $('rwyTo').value];
   daily = { ...c, before: { ...choice }, runways };
@@ -629,13 +682,6 @@ function endDaily() {
   $('rwy').value = runways[0]; $('rwyTo').value = runways[1];
   dress();
   showDaily();
-}
-// A note above the menu, shown until the player closes it.
-function showNews(key, text) {
-  if (load(key, false)) return;
-  $('news').querySelector('span').textContent = text;
-  $('news').hidden = false;
-  $('news').querySelector('button').onclick = () => { $('news').hidden = true; save(key, true); };
 }
 const board = new Board(BOARD, () => challenge(dayOf()), (rank) => {
   if (!trip?.words) return;
@@ -686,6 +732,7 @@ function finish() {
   if (daily && sum && done?.runway) { const r = record(load('daily', null), daily.day, sum.score); save('daily', r); $('rText').textContent += ` Daily challenge: best today ${r.best}/100${r.streak > 1 ? `, ${r.streak} days in a row` : ''}.`; }
   const rows = trip.journey.rows().map((r) => [r.name, r.skipped ? 'Skipped' : `${r.score}/100`, r.note]), l = trip.landing ?? craft.landed;
   if (!crash && l) rows.push(['Touchdown', `${Math.round(l.sink * FPM)} ft/min, ${Math.round(l.speed * KT)} kt`, '']);
+  if (!daily) rows.push(['Difficulty', level().name, '']);
   if (!crash && trip.storm) rows.push(['Thunderstorm', trip.storm.value, trip.storm.note]);
   $('rStats').replaceChildren(...rows.flatMap(([k, v, note]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
@@ -703,6 +750,8 @@ const actions = {
   KeyG: () => craft.toggleGear(),
   KeyX: () => { craft.spoiler = !craft.spoiler; },
   KeyC: () => { cam = (cam + 1) % CAMS.length; snap = true; look.yaw = look.pitch = 0; },
+  // The touch button that undoes a moved view: a turned head looks ahead again, anything else goes back to chase.
+  ResetView: () => { if (!(inside() && turned())) cam = 0; snap = true; look.yaw = look.pitch = 0; },
   KeyM: () => { sound.on = !sound.on; if (!sound.on) speechSynthesis?.cancel(); showMusic(); },
   KeyR: () => prepare(mode),
   KeyZ: toggleAutopilot,
@@ -784,11 +833,11 @@ for (const b of document.querySelectorAll('.slot')) b.addEventListener('click', 
 for (const id of ['rwy', 'rwyTo']) $(id).addEventListener('change', refreshMenu);
 for (const [key, t] of Object.entries(TYPES)) $('type').append(new Option(t.name, key));
 for (const [id, set] of [['time', TIMES], ['weather', WEATHER], ['pace', { quick: { name: 'Quick' }, real: { name: 'Real time' } }],
-  ['begin', { gate: { name: 'Terminal gate' }, runway: { name: 'Runway' } }]]) {
+  ['begin', { gate: { name: 'Terminal gate' }, runway: { name: 'Runway' } }], ['level', LEVELS]]) {
   $(id).append(...Object.entries(set).map(([key, v]) => new Option(v.name, key)));
-  $(id).addEventListener('change', () => { choice[id] = $(id).value; applyConditions(); refreshMenu(); });
+  $(id).addEventListener('change', () => { choice[id] = $(id).value; if (id === 'level') save('level', choice.level); applyConditions(); refreshMenu(); });
 }
-$('type').addEventListener('change', () => { choice.type = $('type').value; dress(); refreshMenu(); });
+$('type').addEventListener('change', () => { changeType($('type').value); refreshMenu(); });
 for (const [key, l] of Object.entries(LIVERIES)) {
   if (l.hidden) continue;
   let group = $('livery').querySelector(`[label="${l.country}"]`);
@@ -807,7 +856,6 @@ dress();
 applyConditions();
 refreshMenu();
 showDaily();
-showNews('news-moved', `We got our new home: tinygamepad.com, our official website ❤️${fromOldLink ? ' Your scores came with you.' : ''}`);
 
 // One finger or the mouse looks around, two fingers zoom.
 const fingers = new Map();
@@ -821,13 +869,15 @@ $('view').addEventListener('pointermove', (e) => {
   f.x = e.clientX; f.y = e.clientY;
   moved += Math.abs(dx) + Math.abs(dy);
   // A tap or a slipping finger must not change the view.
-  if (e.pointerType === 'touch' && moved < 14) return;
+  if (e.pointerType === 'touch' && moved < 24) return;
   if (inside()) {
     const k = camera.fov / innerHeight * DEG;
     look.yaw = Math.max(-1.9, Math.min(1.9, look.yaw + dx * k));
     look.pitch = Math.max(-0.9, Math.min(0.9, look.pitch + dy * k));
     return;
   }
+  // From the chase view a finger starts right behind the aircraft, so the picture does not jump.
+  if (e.pointerType === 'touch' && cam === 0) Object.assign(orbit, { yaw: 0, pitch: 0.2, dist: 44 });
   cam = ORBIT;
   if (wide) { zoom(wide / Math.max(20, gap())); return; }
   orbit.yaw -= dx * 0.006;
@@ -944,6 +994,11 @@ function announce() {
   if (!a.onGround && a.hasFlown && a.vel.y < -0.5 && feet < 600 && (nav?.at ? nav.at.toGo < 4000 : true)) {
     for (const h of [500, 100, 50, 40, 30, 20, 10]) if (was > h && feet <= h) { call(h === 20 && a.throttle > 0.12 ? 'Retard' : `${h}`); break; }
   }
+  if (level().wind && !wind.called && !a.onGround && a.hasFlown && (nav?.at ? nav.at.toGo : a.approachGuide()?.dist ?? Infinity) < 7500) {
+    wind.called = true;
+    const name = LIVERIES[choice.livery].name;
+    crew.tower(`${name} 627, cleared to land.${windText()}`, `${name} 6 2 7, cleared to land.${windText()}`);
+  }
   if (a.touchdown && a.onGround) {
     once('clap', a.touchdown.runway && a.touchdown.sink * FPM < 260 && a.speed < 45, () => sound.applause());
     once('arrived', a.speed < 22, () => {
@@ -976,7 +1031,7 @@ function traffic(dt) {
   if (!taxi.cleared && taxi.toHold < 130 && !ahead && (!t || t.clear(runwayEnd.rw))) {
     taxi.cleared = true;
     const name = LIVERIES[choice.livery].name;
-    crew.tower(`${name} 627, runway ${spoken(runwayEnd.ident).replace(/(\d) (?=\d)/g, '$1').trim()}, cleared for take-off.`, `${name} 6 2 7, runway ${spoken(runwayEnd.ident)}, cleared for take-off.`);
+    crew.tower(`${name} 627, runway ${spoken(runwayEnd.ident).replace(/(\d) (?=\d)/g, '$1').trim()}, cleared for take-off.${windText()}`, `${name} 6 2 7, runway ${spoken(runwayEnd.ident)}, cleared for take-off.${windText()}`);
   }
 }
 
@@ -1024,11 +1079,13 @@ function readInput(dt) {
 }
 
 const tilt = new THREE.Euler(0, 0, 0, 'YXZ'), turn = new THREE.Quaternion();
-const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 function placeCamera(dt) {
   // From outside, the camera follows the true position, so the aircraft can be seen to move about.
-  const p = inside() ? plane.position : craft.pos, size = plane.userData.length;
+  const p = inside() ? plane.position : v3.copy(craft.pos), size = plane.userData.length;
   camera.up.set(0, 1, 0);
+  // Small aircraft sit well below the point the big ones are measured from.
+  if (p === v3) p.y += Math.min(0, plane.userData.middle);
   // A wider view near the ground makes speed easier to feel.
   let fov = 60 + 12 * Math.min(1, craft.speed / 75) * Math.max(0, 1 - craft.agl / 500);
   if (state === 'menu' || state === 'loading') {
@@ -1096,7 +1153,7 @@ function placeCamera(dt) {
 const far = (m) => (Math.abs(m) < 1852 ? `${Math.round(Math.abs(m) / 50) * 50} m` : `${(Math.abs(m) / 1852).toFixed(1)} NM`);
 
 function taxiHint() {
-  if (taxi.phase === 'gate') return taxi.engines === 'off' ? by('Doors closed. Press E to start the engines, or N to skip to the runway', 'Doors closed. Tap Start engines, or skip to the runway') : taxi.engines === 'starting' ? 'Engines starting' : by('Both engines running. Press W to push back', 'Both engines running. Tap Push back');
+  if (taxi.phase === 'gate') return taxi.engines === 'off' ? by('Doors closed. Press E to start the engines, or N to skip to the runway', 'Doors closed. Tap Start engines, or skip to the runway') : taxi.engines === 'starting' ? (craft.type.single ? 'Engine starting' : 'Engines starting') : `${craft.type.single ? 'Engine' : 'Both engines'} running. ${by('Press W to push back', 'Tap Push back')}`;
   if (taxi.phase === 'push') return 'The tug is pushing you back';
   if (taxi.phase !== 'taxi') return taxi.phase === 'dock' ? 'Parking' : 'Engines shutting down';
   const t = taxi.nextTurn(), kt = craft.speed * KT, metres = (m) => `${Math.round(Math.max(0, m) / 10) * 10} m`;
@@ -1164,25 +1221,25 @@ function hint() {
   if (pilot.on) return [rate > 5 ? `Time is running ${Math.round(rate)} times faster` : '', false];
   const at = nav?.at, landing = at ? at.toGo < 15000 : true;
   if (at && !landing) {
-    if (a.gearDown && at.s < route.total / 2) return [by('Press G to raise the gear', 'Tap Gear to raise the gear'), false];
+    if (a.gearDown && !a.type.fixedGear && at.s < route.total / 2) return [by('Press G to raise the gear', 'Tap Gear to raise the gear'), false];
     if (a.flaps > 0 && kt > vref + 45 && at.s < route.total / 2) return [by('Press V to raise the flaps', 'Tap Flaps − to raise the flaps'), false];
     if (Math.abs(at.cross) > 260) return [`The path is ${far(at.cross)} to your ${at.cross > 0 ? 'left' : 'right'}`, false];
     const off = at.h + 3.4 - a.pos.y;
     if (Math.abs(off) > 90) return [`${off > 0 ? 'Climb' : 'Descend'} ${Math.round(Math.abs(off) * FT / 50) * 50} ft to the path`, false];
     return [at.s < 14000 ? by('Fly through the gates, or press Z for autopilot', 'Fly through the gates, or tap Autopilot') : '', false];
   }
-  if (a.hasFlown && a.agl < 22 && (a.env.runwayAt(a.pos.x, a.pos.z) || (g?.dist < 700 && Math.abs(g.lateral) < 8))) {
+  if (level().tips && a.hasFlown && a.agl < 22 && (a.env.runwayAt(a.pos.x, a.pos.z) || (g?.dist < 700 && Math.abs(g.lateral) < 8))) {
     if (Math.abs(a.bank) > 6 * DEG) return [levelText(a.bank < 0), false];
     if (a.vel.y > 0.3 && a.agl > 3) return [by('Floating up: tap ↑ once', 'Floating up: stick up a little'), false];
     if (a.throttle > 0.05) return [a.vel.y < -2.4 ? by('Pull up gently: tap ↓, and hold S for 0% thrust', 'Pull up gently: stick down a little, lever to 0%') : by('Hold S for 0% thrust', 'Lever to 0% thrust'), false];
     return [a.vel.y < -2.4 ? by('Pull up gently: tap ↓', 'Pull up gently: stick down a little') : 'Good. Hold it there', false];
   }
-  if (g && Math.abs(g.lateral) < 8 && landing && a.hasFlown && (a.vel.y < 1.5 || (trip.coach && g.dist < 6000))) {
+  if (level().tips && g && Math.abs(g.lateral) < 8 && landing && a.hasFlown && (a.vel.y < 1.5 || (trip.coach && g.dist < 6000))) {
     const tip = adviseSteadily(a, g);
     if (tip) return [tipText(tip), !!tip.urgent];
   }
-  if (a.gearDown && a.agl > 25 && a.vel.y > 1) return [by('Press G to raise the gear', 'Tap Gear to raise the gear'), false];
-  if (a.flaps > 0 && kt > 180 && a.vel.y > 1) return [by('Press V to raise the flaps', 'Tap Flaps − to raise the flaps'), false];
+  if (a.gearDown && !a.type.fixedGear && a.agl > 25 && a.vel.y > 1) return [by('Press G to raise the gear', 'Tap Gear to raise the gear'), false];
+  if (a.flaps > 0 && kt > Math.min(180, vref + 40) && a.vel.y > 1) return [by('Press V to raise the flaps', 'Tap Flaps − to raise the flaps'), false];
   return ['', false];
 }
 
@@ -1211,6 +1268,7 @@ function panel() {
     $('leverText').textContent = a.reversing ? 'REV' : `${Math.round(a.throttle * 100)}%`;
     const tell = (id, text, on) => { $(id).textContent = text; $(id).parentElement.classList.toggle('lit', on); };
     tell('tFlaps', flapName(a.flaps), a.flaps > 0);
+    $('tReset').hidden = cam === 0;
     tell('tGear', moving ? 'MOVING' : a.gearDown ? 'DOWN' : 'UP', a.gearDown);
     tell('tSpoil', a.spoiler ? 'OUT' : 'IN', a.spoiler);
   }
@@ -1249,7 +1307,7 @@ function navPanel() {
     const left = Math.max(0, taxi.arrival ? taxi.path.length - taxi.s : taxi.toHold), gate = taxi.phase === 'gate', where = taxi.arrival ? 'parking' : `runway ${runwayEnd.ident}`;
     $('navTitle').textContent = `${route ? `${city(route.from)} to ${city(route.to)}` : 'Free flight'}, ${gate ? 'at the gate' : taxi.phase === 'push' ? 'pushback' : taxi.phase !== 'taxi' ? 'parked' : `taxi ${Math.round(craft.speed * KT)} kt, ${Math.round(left / 10) * 10} m to ${where}`}`;
     $('nav').classList.remove('trip');
-    $('navAp').textContent = gate ? (taxi.engines === 'off' ? `Start engines${key('E')}` : taxi.engines === 'on' ? `Push back${key('W')}` : 'Engines starting') : taxi.auto ? `Auto taxi on${key('Z')}` : `Auto taxi${key('Z')}`;
+    $('navAp').textContent = gate ? (taxi.engines === 'off' ? `Start engines${key('E')}` : taxi.engines === 'on' ? `Push back${key('W')}` : craft.type.single ? 'Engine starting' : 'Engines starting') : taxi.auto ? `Auto taxi on${key('Z')}` : `Auto taxi${key('Z')}`;
     $('navAp').setAttribute('aria-pressed', !gate && taxi.auto);
     $('navSkip').hidden = taxi.arrival && taxi.phase !== 'taxi';
     $('navSkip').textContent = taxi.arrival ? `Skip to parking${key('N')}` : `Skip to runway${key('N')}`;
@@ -1337,7 +1395,7 @@ function tick(dt) {
       bob.felt = bob.jolt > 0;
       // Outside views feel the hard knocks of a fast roll too.
       if (craft.onGround && bob.knock > 0) { shake = Math.max(shake, bob.knock * 0.22); if (bob.knock > 0.45) sound.thump(bob.knock - 1.4); bob.knock = 0; }
-      craft.rough = Math.max(world.weather.rough, bob.level * 0.55);
+      craft.rough = Math.max(Math.min(1, world.weather.rough * level().air), bob.level * 0.55);
     }
     plane.position.add(v1.set(bob.x, bob.y, 0).applyQuaternion(craft.quat));
     plane.quaternion.multiply(turn.setFromEuler(tilt.set(bob.pitch, bob.yaw, bob.roll)));
@@ -1352,7 +1410,7 @@ function tick(dt) {
   const view = inside() ? cam : 0;
   if (view === COCKPIT) cockpit.update(craft, night.value);
   if (view === SEAT) cabin.update(taxi?.phase !== 'parked' && (craft.onGround || craft.agl < 700 || bob.level > 0.5), night.value * (craft.agl < 3000 && !(taxi?.phase === 'gate') ? 1 : 0.3));
-  if (state === 'fly' && taxi && choice.type === 'a320') {
+  if (state === 'fly' && taxi && (choice.type === 'a320' || choice.type === 'a321')) {
     const barks = ptu.update(dt, taxi.phase, craft.speed);
     if (barks) sound.ptu(barks);
   }
@@ -1382,6 +1440,7 @@ if (document.fullscreenEnabled) {
 }
 show('menu');
 requestAnimationFrame(frame);
+startCounting(BOARD);
 // Used by automated play tests.
 // For tests and debugging; left out of the web version.
 if (DEV) window.__sim = { sky, touch, get quality() { return quality; }, bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };

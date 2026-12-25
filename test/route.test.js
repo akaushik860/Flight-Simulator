@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { AirportIndex, RealGround } from '../src/geo.js';
 import { Route, dubins } from '../src/route.js';
 import { Autopilot } from '../src/autopilot.js';
-import { Aircraft, KT, FT, DEG } from '../src/physics.js';
+import { Aircraft, KT, FT, DEG, steady } from '../src/physics.js';
 import { TYPES } from '../src/fleet.js';
 
 const index = new AirportIndex(JSON.parse(readFileSync(new URL('../src/data/airports.json', import.meta.url))));
@@ -34,7 +34,7 @@ for (const [a, b] of PAIRS) test(`${a} to ${b}: path is continuous and flyable`,
 });
 
 // Full flights: manual take-off, autopilot, manual landing from short final.
-for (const [a, b, type, rough = 0] of [['VABB', 'VAPO', 'a320'], ['VABB', 'VAPO', 'a320', 1], ['VOBL', 'VOMM', 'b737'], ['VABB', 'VIDP', 'b787']]) {
+for (const [a, b, type, rough = 0] of [['VABB', 'VAPO', 'a320'], ['VABB', 'VAPO', 'a320', 1], ['VOBL', 'VOMM', 'b737'], ['VABB', 'VIDP', 'b787'], ['VOBL', 'VOMM', 'a321'], ['VABB', 'VAPO', 'atr'], ['VABB', 'VAPO', 'charter'], ['VOBL', 'VOMM', 'jet']]) {
   test(`${type} flies ${a} to ${b} and lands${rough ? ' in a storm' : ''}`, () => {
     const from = index.find(a), g = new RealGround(index, from, flat);
     const r = new Route(from, 0, index.find(b), null, null), ap = new Autopilot(), c = new Aircraft(g, TYPES[type]);
@@ -67,7 +67,7 @@ for (const [a, b, type, rough = 0] of [['VABB', 'VAPO', 'a320'], ['VABB', 'VAPO'
       } else if (c.onGround) { c.throttle = 0; c.input.pitch = c.input.roll = 0; c.input.brake = c.input.reverse = true; }
       else {
         g.update(c.pos.x, c.pos.z);
-        const q = c.approachGuide(), want = c.agl < 15 ? 3.4 : 0.6 - (q?.vertical ?? 0) * 2.5;
+        const q = c.approachGuide(), want = c.agl < 15 ? 3.4 : steady(c.type, c.density, Math.max(30, c.speed)).alpha / DEG - 3 - (q?.vertical ?? 0) * 2.5;
         c.input.pitch = clamp((want * DEG - c.pitch) * 14, 1);
         c.input.roll = clamp((clamp(-(q?.lateral ?? 0) * 0.15, c.agl < 40 ? 0.03 : 0.2) - c.bank) * 4, 1);
         c.throttle = c.agl < 8 ? 0 : 0.22 + (c.type.vref + 2 - kt) * 0.03;

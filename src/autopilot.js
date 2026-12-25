@@ -11,18 +11,20 @@ export class Autopilot {
   engage(craft) {
     this.on = true;
     this.trim = craft.throttle;
-    this.hold = { yaw: craft.euler.y, alt: craft.pos.y, ias: clamp(craft.ias * KT, craft.type.vref + 40, 290) };
+    this.hold = { yaw: craft.euler.y, alt: craft.pos.y, ias: clamp(craft.ias * KT, craft.type.vref + 40, Math.min(290, craft.type.vmax ?? 290)) };
   }
 
   release() { this.on = false; }
 
   // Knots. Distance to go is along the path, so slowing down matches the descent.
-  targetSpeed(craft, at) {
+  targetSpeed(craft, at) { return Math.min(this.#wanted(craft, at), craft.type.vmax ?? Infinity); }
+
+  #wanted(craft, at) {
     const { vref } = craft.type;
     if (!at) return this.hold?.ias ?? 250;
     if (at.toGo < 11500) return vref + 4;
-    if (at.toGo < 17000) return 165;
-    if (at.toGo < 26000) return 195;
+    if (at.toGo < 17000) return Math.min(165, vref + 35);
+    if (at.toGo < 26000) return Math.min(195, vref + 60);
     const high = craft.pos.y - craft.env.groundHeight(craft.pos.x, craft.pos.z);
     if (craft.pos.y > 3050) return 272;
     return high < 500 && at.s < 12000 ? vref + 35 : 245;
