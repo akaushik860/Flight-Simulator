@@ -3,8 +3,9 @@
 import { load, save } from './store.js';
 import { SmallWindow } from './window.js';
 
-const LATEST = 4;
+const LATEST = 5;
 export const UPDATES = [
+  ['Challenge a friend', 'After a landing, send your score as a link. Your friend flies the same landing and tries to beat it.'],
   ['Fly the A380 class', 'Two decks, four engines and 22 wheels. It is heavy: start your flare early and turn gently.'],
   ['Better looking planes', 'Shinier paint that mirrors the sky, panel lines, sharper windows, detailed wings, engines and landing gear.'],
   ['Full screen on phones', 'Hold the phone sideways and tap Full screen in the menu or while paused.'],

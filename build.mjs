@@ -12,9 +12,10 @@ const bundle = async (options) => (await build({ bundle: true, minify: true, wri
 const { public: open, umamiWebsiteId: site, umamiCounts: counts, domains, instagram, oldHost, home, leaderboard, email } = JSON.parse(await readFile('web.config.json', 'utf8'));
 if (site && !/^[0-9a-f-]{36}$/i.test(site)) throw new Error('umamiWebsiteId in web.config.json is not a valid ID');
 // Without `umamiCounts`, page visits are not sent; the game still sends feedback.
-// `data-exclude-hash` keeps what the old address hands over, such as a leaderboard ID, out of the numbers.
+// `data-exclude-hash` keeps what the old address hands over, such as a leaderboard ID, out of the numbers,
+// and `data-exclude-search` the names inside challenge links.
 // `data-domains` keeps test copies on other addresses out of the numbers.
-const tracker = site ? `\n<script defer src="https://cloud.umami.is/script.js" data-website-id="${site}" data-domains="${domains}" data-exclude-hash="true"${counts ? '' : ' data-auto-track="false"'}></script>` : '';
+const tracker = site ? `\n<script defer src="https://cloud.umami.is/script.js" data-website-id="${site}" data-domains="${domains}" data-exclude-hash="true" data-exclude-search="true"${counts ? '' : ' data-auto-track="false"'}></script>` : '';
 // The Follow button appears once web.config.json names the Instagram account.
 const account = process.env.INSTAGRAM ?? instagram;
 if (account && !/^[\w.]{1,30}$/.test(account)) throw new Error('instagram in web.config.json is not a valid account name');
@@ -80,6 +81,9 @@ const head = (path) => `${forward}<link rel="icon" href="/favicon.ico" sizes="48
 // Lets phones keep the game on the home screen, where it opens without the browser's bars. Computers are not
 // told about it, so their browsers show no install button.
 const app = `
+<meta property="og:title" content="Clearfield Flight: can you beat this score?">
+<meta property="og:description" content="Fly it now in your browser. Free, nothing to install.">
+<meta property="og:image" content="${home}/flight.jpg">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Clearfield">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">

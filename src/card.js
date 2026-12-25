@@ -3,14 +3,15 @@ export const SITE = 'tinygamepad.com/clearfield-flight';
 const W = 1080, H = 1350, PHOTO = 850, FONT = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
 
 // Words on the card, and the message sent with it.
-export function cardText({ score, grade, place, line, extra, daily, rank, challenge }) {
+export function cardText({ score, grade, place, line, extra, daily, rank, challenge, landing }) {
   return {
     title: grade ?? 'Safe landing',
     score: score === null || score === undefined ? '' : `${score}`,
     place, line, extra,
     badge: !daily ? '' : rank <= 3 ? `${['1st', '2nd', '3rd'][rank - 1]} in the world today` : 'Daily challenge',
+    dare: !!score,
     metal: rank <= 3 ? ['#ffd23c', '#cfd8de', '#e39a5f'][rank - 1] : '',
-    message: challenge ? `I scored ${score}/100 in today’s Clearfield Flight challenge: ${challenge}. Can you beat me?` : `I ${score ? `scored ${score}/100` : 'landed safely'}${place ? ` ${place.startsWith('Landed') ? place.replace('Landed', 'landing') : `flying ${place}`}` : ''} in Clearfield Flight. Can you beat me?`,
+    message: challenge ? `I scored ${score}/100 in the Clearfield Flight daily challenge: ${challenge}. Hey, can you beat me?` : landing ? `My landing at ${landing} scored ${score}/100 in Clearfield Flight. Hey, can you beat me?` : `I ${score ? `scored ${score}/100` : 'landed safely'}${place ? ` ${place.startsWith('Landed') ? place.replace('Landed', 'landing') : `flying ${place}`}` : ''} in Clearfield Flight. Can you beat me?`,
   };
 }
 
@@ -48,7 +49,7 @@ export function drawCard(photo, t) {
     text('out of 100', W - 60, PHOTO + 240, 34, 500, '#a9b8c1', 'right');
   }
   g.fillStyle = '#24323b'; g.fillRect(0, H - 130, W, 130);
-  text('Clearfield Flight', 60, H - 50, 42, 700, '#eef3f5');
+  text(t.dare ? 'Can you beat me?' : 'Clearfield Flight', 60, H - 48, 46, 700, '#eef3f5');
   text(SITE, W - 60, H - 50, 34, 600, '#ffd23c', 'right', 560);
   return cv;
 }

@@ -83,7 +83,7 @@ details { margin-top: 20px; } summary { cursor: pointer; font-weight: 600; width
 #feedback textarea { display: block; width: 100%; resize: vertical; font: inherit; font-size: 16px; color: var(--text); background: #1b262d; border: 1px solid #546772; border-radius: 5px; padding: 10px 12px; } #feedback textarea::placeholder { color: var(--dim); } #feedback textarea:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
 .stars { display: flex; align-items: center; margin: 6px 0 14px -6px; } .stars label { position: relative; width: 46px; margin: 0; text-align: center; font-size: 36px; line-height: 46px; color: #546772; cursor: pointer; border-radius: 6px; } .stars label.lit { color: var(--go); } .stars label:has(:focus-visible) { outline: 3px solid #fff; } .stars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } #fbWord { margin-left: 8px; font-weight: 600; }
 #card { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; padding: 16px; border: 0; border-radius: 8px; background: #0c1318; color: var(--text); } #card::backdrop { background: #000a; }
-#cardPic { display: block; width: min(100%, 448px, calc((100vh - 170px) * 0.8)); aspect-ratio: 4 / 5; margin: 0 auto 14px; } #cardNote { margin-bottom: 12px; font-weight: 600; text-align: center; } #card .row { justify-content: center; max-width: 480px; }
+#cardPic { display: block; width: max(150px, min(100%, 380px, calc((100vh - 290px) * 0.8))); aspect-ratio: 4 / 5; margin: 0 auto 14px; } #cardNote { margin-bottom: 12px; font-weight: 600; text-align: center; } #card .row { justify-content: center; max-width: 480px; margin: 0 auto; }
 #insta { margin: 12px 0 0; font-size: 14px; } #insta a, #feedback p a { color: var(--text); font-weight: 600; } #insta a { display: inline-block; padding: 5px 0; }
 .button { font-weight: 600; color: var(--text); background: #24323b; border-radius: 5px; padding: 11px 18px; text-decoration: none; } .button:hover { background: #31434e; }
 #daily { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 12px; background: #1b262d; border-radius: 6px; } #daily > div { flex: 1; min-width: 0; line-height: 1.35; } #daily small { display: block; color: var(--go); font-size: 12.5px; font-weight: 600; } #daily strong { display: block; font-size: 15px; } #daily div > span { color: var(--dim); font-size: 13px; } #daily button { padding: 9px 16px; }
@@ -165,6 +165,12 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 .touch.tall #caption, .touch.tall #hud.inside #caption { left: 50%; bottom: calc(var(--b) + 239px); width: max-content; max-width: min(420px, calc(100vw - 20px)); }
 .touch.tall #hint, .touch.tall #hud:has(#nav.trip) #hint { left: 10px; right: 10px; top: calc(var(--t) + 92px); } .touch.tall #hud:has(#nav.trip) #hint { top: calc(var(--t) + 132px); }
 @media (min-width: 740px) { .touch.tall #caption, .touch.tall #hud.inside #caption { bottom: calc(var(--b) + 270px); } }
+/* Challenge a friend: the page behind a link, both scores, and the name on the way out. */
+#duel small { color: var(--go); font-weight: 700; } #duel h1 { font-size: 30px; margin: 2px 0 16px; } #duel p { color: var(--text); }
+.versus { display: flex; gap: 10px; margin: 0 0 16px; } .versus > div { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 6px; background: #1b262d; text-align: center; line-height: 1.2; }
+.versus span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .versus b { display: block; font-size: 42px; color: var(--go); } .versus i { font-style: normal; font-size: 12.5px; color: var(--dim); } #versus { margin: 12px 0; } #versus .won { outline: 2px solid var(--go); }
+#cardWho { max-width: 480px; margin: 0 auto 12px; } #cardTip { max-width: 440px; margin: 12px auto 0; font-size: 12.5px; color: var(--dim); text-align: center; } a.button.main { background: var(--go); color: #17130a; }
+.touch #duel h1 { font-size: 24px; margin-bottom: 10px; } .touch:not(.tall) .versus > div { padding: 6px 10px; } .touch:not(.tall) .versus b { font-size: 30px; } .touch:not(.tall) .versus { margin-bottom: 10px; } .touch #duel p { margin-bottom: 12px; }
 /* Phones: the request to turn the phone, and the way to full screen. */
 .fullBtn { display: none; } .touch .fullBtn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; } .fullBtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 #bigger { margin: 0 0 10px; font-size: 13px; text-align: center; color: var(--dim); } .touch #menu > .fullBtn { width: 100%; margin-bottom: 10px; padding: 10px 14px; } .touch #full { display: none; }
@@ -254,14 +260,22 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 <div id="credit" hidden>Imagery: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a> (modified Copernicus Sentinel data 2016), CC BY 4.0. Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>. Layouts: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a></div>
 <section id="pause" class="sheet" hidden><h2>Paused</h2><p>Your flight is held where you left it.</p>
   <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-settings aria-expanded="false" aria-controls="settings">Settings</button><button class="fullBtn" data-full="pause" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg><span>Full screen</span></button><button id="allSound" class="bytouch">Sound on</button></div></section>
-<section id="result" class="sheet" hidden><h2 id="rTitle"></h2><p id="rText"></p><dl id="rStats"></dl>
+<section id="duel" class="sheet" aria-labelledby="duTitle" hidden>
+  <small>Challenge</small>
+  <h1 id="duTitle"></h1>
+  <div class="versus"><div><span id="duName"></span><b id="duScore"></b><i>out of 100</i></div><div><span>You</span><b>?</b><i>your turn</i></div></div>
+  <p id="duWhat"></p>
+  <div id="duError" class="error" role="alert" hidden></div>
+  <div class="row"><button class="main" id="duGo">Let’s do it!</button><button data-menu>Main menu</button></div></section>
+<section id="result" class="sheet" hidden><h2 id="rTitle"></h2>
+  <div class="versus" id="versus" hidden><div><span>You</span><b id="vMine"></b></div><div><span id="vName"></span><b id="vTheirs"></b></div></div><p id="rText"></p><dl id="rStats"></dl>
   <div id="jBox" hidden><h3 id="jTitle" role="status"></h3>
     <form id="join" novalidate><div class="two"><label>Name<input id="jName" maxlength="16" autocomplete="nickname" spellcheck="false"></label><label>Country<select id="jCountry"></select></label></div>
       <div id="jNote" class="error" role="alert" hidden></div>
       <div class="row"><button class="main" id="jGo">Join the leaderboard</button><button type="button" id="jNo">No thanks</button></div>
       <p>Everyone can see this. Use a nickname. You can delete it at any time.</p></form>
     <div class="row"><button type="button" id="jAsk" hidden>Join the leaderboard</button><button type="button" id="jOpen">See leaderboard</button></div></div>
-  <div class="row"><button class="main" data-again>Fly again</button><button id="share">Share picture</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button><!--FOLLOW--></div></section>
+  <div class="row"><button class="main" data-again>Fly again</button><button id="share">Challenge a friend</button><button data-menu>Main menu</button><button data-feedback="after flight">Rate the game</button><!--FOLLOW--></div></section>
 <section id="board" aria-labelledby="bTitle" hidden>
   <div class="top"><div><h2 id="bTitle">Daily leaderboard</h2><p id="bWhat"></p></div><button id="bClose" aria-label="Close the leaderboard"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2 2 14"/></svg></button></div>
   <div class="seg" role="group" aria-label="Period"><button id="bToday" aria-pressed="true">Today</button><button id="bYesterday" aria-pressed="false">Yesterday</button><button id="bWeek" aria-pressed="false">This week</button></div>
@@ -299,7 +313,9 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 </dialog>
 <dialog id="card" aria-label="Share your flight">
   <img id="cardPic" alt=""><div id="cardNote" role="status" hidden></div>
-  <div class="row"><button class="main" id="cardSend">Share</button><a class="button" id="cardSave" download="clearfield-flight.jpg">Save picture</a><button id="cardCopy">Copy link</button><button id="cardClose">Close</button></div>
+  <div id="cardWho"><label for="cardName">Your name, shown to your friend</label><input id="cardName" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="A friend"></div>
+  <div class="row"><button class="main" id="cardSend" autofocus>Send challenge</button><a class="button main" id="cardWhats" target="_blank" rel="noopener">WhatsApp</a><button id="cardCopy">Copy link</button><a class="button" id="cardSave" download="clearfield-flight.jpg">Save picture</a><button id="cardClose">Close</button></div>
+  <p id="cardTip">Instagram may keep only the picture. Copy the link and paste it into your message.</p>
 </dialog>
 <dialog id="feedback" aria-labelledby="fbTitle">
   <form novalidate>

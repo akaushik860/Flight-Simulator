@@ -21,6 +21,7 @@ import { Sky, ROOM, AROUND } from './sky.js';
 import { challenge, dailyLevel, dayOf, record, standing, KINDS } from './daily.js';
 import { Trial } from './trial.js';
 import { drawCard, cardText, SITE } from './card.js';
+import { PARAM, pack, unpack, plainName, verdict } from './duel.js';
 import { load, save, arriving } from './store.js';
 import { Board, report } from './board.js';
 import { Updates } from './updates.js';
@@ -132,9 +133,20 @@ addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') setTouch
 const by = (keyboard, onScreen) => (touch.on ? onScreen : keyboard);
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyS', 'KeyA', 'KeyD']);
 
+// A key still held from the flight, such as Space on the brakes, must not press the button that a new page
+// puts in focus. On the result page Space never presses anything, because it is the brake key: Enter does.
+const down = new Set(), stale = new Set();
+const braking = (e) => e.code === 'Space' && state === 'result' && !!e.target.closest?.('#result button, #result a');
+for (const kind of ['keydown', 'keyup']) addEventListener(kind, (e) => {
+  if (stale.has(e.code) || braking(e)) e.preventDefault();
+  if (kind === 'keydown') down.add(e.code); else { down.delete(e.code); stale.delete(e.code); }
+}, true);
+addEventListener('blur', () => { down.clear(); stale.clear(); });
+
 function show(id) {
-  for (const s of ['menu', 'loading', 'pause', 'result']) $(s).hidden = s !== id;
-  $('hud').hidden = id === 'menu' || id === 'loading';
+  if (id) for (const code of down) stale.add(code);
+  for (const s of ['menu', 'duel', 'loading', 'pause', 'result']) $(s).hidden = s !== id;
+  $('hud').hidden = id === 'menu' || id === 'duel' || id === 'loading';
   $('credit').hidden = !(world.scenery instanceof RealScenery);
   board.close();
   updates.close(false);
@@ -148,6 +160,7 @@ const choice = { trip: 'free', slot: 'from', from: index.find('VABB'), to: index
 if (!(choice.level in LEVELS)) choice.level = 'medium';
 let daily = null, trial = null;
 // The daily challenge is the same for everyone.
+const contest = () => (daily.duel ? 'this challenge' : 'the daily challenge');
 const level = () => (daily?.rules ?? LEVELS[choice.level]);
 let loadStart = 0, loadFailures = 0, routeReady = true, afterLoad = null, loadToken = 0;
 
@@ -232,7 +245,7 @@ function applyConditions() {
 
 function cycle(id, set) {
   const names = Object.keys(set);
-  if (trial) return say('The daily challenge has the same time and weather for everyone', 3);
+  if (daily) return say(`Time and weather stay the same in ${contest()}`, 3);
   choice[id] = names[(names.indexOf(choice[id]) + 1) % names.length];
   applyConditions();
   say(set[choice[id]].name, 2);
@@ -289,6 +302,15 @@ const windText = () => {
 };
 
 function fail(text) {
+  // Back to the challenge's own page, so it can be tried again.
+  if (daily?.duel) {
+    const { duel } = daily;
+    toMenu();
+    openDuel(duel);
+    $('duError').textContent = text;
+    $('duError').hidden = false;
+    return;
+  }
   toMenu();
   $('menuError').textContent = text;
   $('menuError').hidden = false;
@@ -457,7 +479,7 @@ function start() {
   sky.start({ route, approach: mode === 'approach', skilled: load('landings', 0) > 0, pr: craft.env.pr });
   applyConditions();
   track('flight-started');
-  if (daily) track('daily-challenge');
+  if (daily && (!daily.duel || daily.duel.day === dayOf())) track('daily-challenge');
   crew.set({ line: LIVERIES[choice.livery].name, city: route ? city(route.to) : '', here: '' });
   const here = home(), type = TYPES[choice.type], gate = mode !== 'approach' && choice.begin === 'gate';
   if (here) {
@@ -477,7 +499,8 @@ function start() {
   resume();
   if (taxi) crew.cabin('boarding');
   else crew.cabin(trial?.kind === 'turbulence' ? 'bumps' : mode === 'approach' ? 'landing' : 'depart');
-  if (trial) say('Daily challenge: no hints. Good luck!', 5);
+  if (trial) say(`${daily.duel ? 'Challenge' : 'Daily challenge'}: no hints. Good luck!`, 5);
+  else if (daily?.duel) say(`${daily.duel.who} scored ${daily.duel.score}. Good luck!`, 5);
   if (gate && !taxi) say('No taxi route is known here, so you start on the runway', 6);
   if (route?.room < 60) say('Mountains block this path. Climb over them by hand, or restart from another runway', 14);
 }
@@ -529,7 +552,7 @@ function pushBack() {
 }
 
 function toggleAutopilot() {
-  if (trial) return say('No autopilot in the daily challenge', 3);
+  if (trial) return say(`No autopilot in ${contest()}`, 3);
   if (taxi && taxi.phase !== 'gate') { taxi.auto = !taxi.auto; return say(taxi.auto ? 'Automatic taxi is on' : by('You steer: A and D, thrust with W and S', 'You steer with the stick, thrust with the lever'), 4); }
   if (taxi) return taxi.engines === 'off' ? startEngines() : pushBack();
   if (pilot.on) return releaseAutopilot('Autopilot off. You have control');
@@ -669,18 +692,29 @@ async function openCard() {
   $('cardPic').src = card.url;
   $('cardPic').alt = [trip.card.title, trip.card.score && `${trip.card.score} out of 100`, trip.card.place].filter(Boolean).join(', ');
   $('cardSave').href = card.url;
-  $('cardSend').hidden = !navigator.canShare?.({ files: [card.file] });
+  const send = !!navigator.canShare?.({ files: [card.file] }), named = !!trip.dare;
+  $('cardSend').hidden = !send;
+  $('cardSend').textContent = named ? 'Send challenge' : 'Share';
+  $('cardWhats').hidden = send;
+  $('cardWho').hidden = !named;
+  $('cardTip').hidden = !send || !named;
+  $('cardName').value = plainName(load('nick', null) ?? board.player?.name);
+  address();
   $('cardNote').hidden = true;
   box.showModal();
 }
+// Where the picture leads: to the same flight, or to the menu when there is none to repeat.
+const target = () => `https://${SITE}/${trip.dare ? `?${PARAM}=${pack({ ...trip.dare, name: $('cardName').value })}` : ''}`;
+const address = () => { $('cardWhats').href = `https://wa.me/?text=${encodeURIComponent(`${trip.card.message} ${target()}`)}`; };
+$('cardName').addEventListener('input', () => { save('nick', plainName($('cardName').value)); address(); });
 $('cardSend').addEventListener('click', async () => {
-  try { await navigator.share({ files: [card.file], text: `${trip.card.message} https://${SITE}` }); } catch (e) {
+  try { await navigator.share({ files: [card.file], text: `${trip.card.message} ${target()}` }); } catch (e) {
     if (e.name !== 'AbortError') { $('cardNote').textContent = 'Sharing did not work here. Save the picture instead.'; $('cardNote').hidden = false; }
   }
 });
 $('cardCopy').addEventListener('click', async () => {
-  let words = 'Link copied';
-  try { await navigator.clipboard.writeText(`https://${SITE}`); } catch { words = SITE; }
+  let words = trip.dare ? 'Challenge link copied' : 'Link copied';
+  try { await navigator.clipboard.writeText(target()); } catch { words = target(); }
   $('cardNote').textContent = words;
   $('cardNote').hidden = false;
 });
@@ -688,14 +722,44 @@ $('cardClose').addEventListener('click', () => $('card').close());
 $('share').addEventListener('click', openCard);
 
 // The daily challenge borrows the menu's choices and gives them back afterwards.
-function startDaily() {
-  const c = challenge(dayOf()), runways = [$('rwy').value, $('rwyTo').value];
-  daily = { ...c, rules: dailyLevel(c), before: { ...choice }, runways };
-  Object.assign(choice, { trip: 'free', slot: 'from', from: index.find(c.from), type: c.type, livery: c.livery, time: c.time, weather: c.weather, pace: c.kind === 'landing' ? 'quick' : 'real', begin: 'runway' });
+function borrow(c, more) {
+  const runways = [$('rwy').value, $('rwyTo').value];
+  daily = { ...c, rules: dailyLevel(c), before: { ...choice }, runways, ...more };
+  Object.assign(choice, { trip: 'free', slot: 'from', from: index.find(c.from) ?? null, type: c.type, livery: c.livery, time: c.time, weather: c.weather, pace: c.kind === 'landing' ? 'quick' : 'real', begin: 'runway' });
   fillSlot('from');
+  if (c.runway) $('rwy').value = endsOf(choice.from).indexOf(c.runway);
   dress();
   applyConditions();
-  prepare(c.kind === 'takeoff' ? 'takeoff' : 'approach');
+}
+const play = () => prepare(daily.kind === 'takeoff' ? 'takeoff' : 'approach');
+function startDaily() {
+  borrow(challenge(dayOf()));
+  play();
+}
+
+// The page behind a friend's link: who sent it, their score, and the flight to beat it in.
+function openDuel(d) {
+  const who = d.name || 'Your friend', duel = { ...d, who };
+  if (d.day !== undefined) borrow(challenge(d.day), { duel });
+  else borrow({ ...d, kind: 'landing', wind: d.side }, { duel, day: undefined, rules: LEVELS[d.level] });
+  const { from } = choice, sky = `${TIMES[daily.time].name.toLowerCase()}, ${WEATHER[daily.weather].name.toLowerCase()}`;
+  $('duTitle').textContent = `${who} challenges you!`;
+  $('duName').textContent = who;
+  $('duScore').textContent = d.score;
+  $('duWhat').textContent = d.day !== undefined ? `${daily.name}. ${TYPES[daily.type].name}, ${sky}.`
+    : `Land the ${TYPES[daily.type].name} at ${city(from)}, runway ${d.runway}. ${sky[0].toUpperCase()}${sky.slice(1)}. ${LEVELS[d.level].name} difficulty.`;
+  $('duError').hidden = true;
+  show('duel');
+}
+$('duGo').addEventListener('click', play);
+const flights = { types: TYPES, liveries: LIVERIES, times: TIMES, weathers: WEATHER, levels: LEVELS, runways: (code) => { const row = index.find(code); return row || code === 'CLEARFIELD' ? endsOf(row) : []; } };
+// What a friend would fly to beat this result, or null when the flight had no landing on a runway.
+function dare(l, score) {
+  if (score === undefined) return null;
+  if (daily?.day !== undefined) return { day: daily.day, score };
+  if (!l?.runway || !trip.air) return null;
+  const [from, runway] = l.name.split(' ');
+  return flights.runways(from).includes(runway) ? { from, runway, type: choice.type, livery: choice.livery, ...trip.air, level: daily?.duel ? daily.level : choice.level, side: wind.side, score } : null;
 }
 function endDaily() {
   if (!daily) return;
@@ -757,20 +821,35 @@ function finish() {
   // No picture of a crash: the aircraft wear the colours of real airlines.
   $('share').hidden = !!crash || (!!trial && !sum);
   if (!crash) trip.photo ??= takePhoto();
+  // A friend is challenged to the landing alone, so the picture shows that score and not the whole flight's.
+  const mine = daily ? sum : done?.runway ? scoreLanding(done) : null, { duel } = daily ?? {};
+  trip.dare = crash ? null : dare(done, mine?.score);
+  const shown = trip.dare ? mine : sum;
+  $('share').textContent = !trip.dare ? 'Share picture' : duel ? 'Challenge back' : 'Challenge a friend';
+  $('versus').hidden = !duel;
+  if (duel) {
+    // Without a finished landing there is no score, and the friend stays ahead.
+    const points = sum?.score ?? -1;
+    if (sum) $('rTitle').textContent = verdict(points, duel.score, duel.who);
+    $('rText').textContent = sum ? `${sum.grade}. ${$('rText').textContent}` : `${$('rText').textContent} No score this time, so ${duel.who} is still ahead. Fly again to beat ${duel.score}.`;
+    $('vMine').textContent = sum ? points : '–'; $('vName').textContent = duel.who; $('vTheirs').textContent = duel.score;
+    $('vMine').parentElement.classList.toggle('won', points > duel.score);
+    $('vTheirs').parentElement.classList.toggle('won', points < duel.score);
+  }
   if (!crash) trip.words = {
-    score: sum?.score, grade: sum?.grade, daily: !!daily,
+    score: shown?.score, grade: shown?.grade, daily: daily?.day !== undefined, landing: trip.dare?.from ? city(land) : '',
     challenge: trial ? daily.name : '',
-    place: trial ? daily.name : route ? `${city(route.from)} to ${city(route.to)}` : land ? `Landed at ${city(land)}` : '',
+    place: trial ? daily.name : route && !trip.dare ? `${city(route.from)} to ${city(route.to)}` : land || trip.dare ? `Landed at ${city(land)}` : '',
     line: `${LIVERIES[choice.livery].name}, ${TYPES[choice.type].name}`,
     extra: trip.storm && trip.journey.bonus ? 'Flew through a thunderstorm' : choice.weather === 'storm' ? 'In a thunderstorm' : done ? `Touchdown ${Math.round(done.sink * FPM)} ft/min` : '',
   };
   if (!crash) trip.card = cardText(trip.words);
   board.reset();
-  const counts = daily && sum && (trial || done?.runway);
+  const counts = daily && sum && (trial || done?.runway) && (!duel || duel.day === dayOf());
   if (counts) { const r = record(load('daily', null), daily.day, sum.score); save('daily', r); $('rText').textContent += ` Daily challenge: best today ${r.best}/100${r.streak > 1 ? `, ${r.streak} days in a row` : ''}.`; }
   const rows = trial ? sum?.rows.slice() ?? [] : trip.journey.rows().map((r) => [r.name, r.skipped ? 'Skipped' : `${r.score}/100`, r.note]), l = trip.landing ?? craft.landed;
   if (!crash && l && !trial) rows.push(['Touchdown', `${Math.round(l.sink * FPM)} ft/min, ${Math.round(l.speed * KT)} kt`, '']);
-  if (!daily) rows.push(['Difficulty', level().name, '']);
+  if (daily?.day === undefined) rows.push(['Difficulty', level().name, '']);
   if (!crash && trip.storm) rows.push(['Thunderstorm', trip.storm.value, trip.storm.note]);
   $('rStats').replaceChildren(...rows.flatMap(([k, v, note]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
@@ -849,7 +928,11 @@ document.addEventListener('visibilitychange', () => { playMusic(); if (document.
 for (const b of document.querySelectorAll('[data-start]')) b.addEventListener('click', () => prepare(b.dataset.start));
 $('resume').addEventListener('click', () => setPaused(false));
 for (const b of document.querySelectorAll('[data-again]')) b.addEventListener('click', () => prepare(mode));
-for (const b of document.querySelectorAll('[data-menu]')) b.addEventListener('click', toMenu);
+for (const b of document.querySelectorAll('[data-menu]')) b.addEventListener('click', () => {
+  // Leaving a friend's challenge also takes it out of the address.
+  if (location.search) history.replaceState(null, '', location.pathname);
+  toMenu();
+});
 
 $('search').addEventListener('input', () => {
   const text = $('search').value, hits = index.search(text);
@@ -966,6 +1049,9 @@ function vacate() {
   if (!trip.landing) {
     trip.landing = { ...craft.touchdown, stoppedOnRunway: !!rw };
     trip.until = time + 15;
+    // Weather that comes and goes is passed on as it was here.
+    const w = world.weather;
+    trip.air = { time: choice.time, weather: choice.weather !== 'changing' ? choice.weather : w.storm > 0.4 ? 'storm' : w.rain > 0.15 ? 'rain' : 'clear' };
     if (j.phase) j.end();
     if (trial) trial.landed(trip.landing); else announceScore(j.landing(trip.landing));
     // Only safe landings on a runway count.
@@ -1328,7 +1414,7 @@ function panel() {
 function navPanel() {
   const at = nav?.at;
   $('nav').classList.toggle('trip', !!at);
-  $('navTitle').textContent = route ? `${city(route.from)} to ${city(route.to)}` : 'Free flight';
+  $('navTitle').textContent = route ? `${city(route.from)} to ${city(route.to)}` : daily?.duel ? `Beat ${daily.duel.who}: ${daily.duel.score}/100` : 'Free flight';
   $('navGoal').hidden = !trial;
   $('nav').classList.toggle('challenge', !!trial);
   if (trial) $('navGoal').textContent = `${trial.goal}.${windText()}`;
@@ -1345,7 +1431,7 @@ function navPanel() {
   const key = (k) => by(` (${k})`, '');
   const { journey: j } = trip, last = j.rows().filter((r) => !r.skipped).at(-1);
   $('navScore').textContent = j.phase ? `${PHASES[j.phase].name}: ${j.now}/100` : last ? `${last.name}: ${last.score}/100` : '';
-  if (trial) $('navTitle').textContent = `Daily challenge: ${KINDS[daily.kind].toLowerCase()}`;
+  if (trial) $('navTitle').textContent = `${daily.duel ? 'Challenge' : 'Daily challenge'}: ${KINDS[daily.kind].toLowerCase()}`;
   if (trial) $('navScore').textContent = trial.now(craft);
   $('navScore').hidden = !$('navScore').textContent;
   $('navAp').textContent = pilot.on ? `Autopilot on${key('Z')}` : `Autopilot${key('Z')}`;
@@ -1518,7 +1604,12 @@ if (document.fullscreenEnabled) {
     try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* Tablets and computers may refuse to turn the screen. */ }
   });
 }
-show('menu');
+const asked = new URLSearchParams(location.search).get(PARAM), found = asked === null ? null : unpack(asked, flights, dayOf());
+if (found) openDuel(found);
+else {
+  show('menu');
+  if (asked !== null) { $('menuError').textContent = 'This challenge link does not work. Ask your friend to send it again.'; $('menuError').hidden = false; $('menuError').scrollIntoView({ block: 'center' }); }
+}
 requestAnimationFrame(frame);
 startCounting(BOARD);
 // Used by automated play tests.
