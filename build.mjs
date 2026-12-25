@@ -1,15 +1,15 @@
 // Makes two versions from the same source:
 //   flight-sim.html  one readable-enough file that opens without a server, with the test hook
 //   web/             the folder to upload to a web host: the studio's home page, and the game in web/clearfield-flight/ with its code scrambled
-// `node build.mjs --public` lets search engines find the web version and drops the test label.
+// With "public": true in web.config.json search engines can find the web version. With false it is
+// a test build: hidden from them, with a test label in the game.
 import { build } from 'esbuild';
 import obfuscator from 'javascript-obfuscator';
 import { lettering } from './tools/lettering.mjs';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
-const open = process.argv.includes('--public');
 const bundle = async (options) => (await build({ bundle: true, minify: true, write: false, ...options })).outputFiles[0].text;
-const { umamiWebsiteId: site, umamiCounts: counts, domains, instagram, oldHost, home, leaderboard, email } = JSON.parse(await readFile('web.config.json', 'utf8'));
+const { public: open, umamiWebsiteId: site, umamiCounts: counts, domains, instagram, oldHost, home, leaderboard, email } = JSON.parse(await readFile('web.config.json', 'utf8'));
 if (site && !/^[0-9a-f-]{36}$/i.test(site)) throw new Error('umamiWebsiteId in web.config.json is not a valid ID');
 // Without `umamiCounts`, page visits are not sent; the game still sends feedback.
 // `data-exclude-hash` keeps what the old address hands over, such as a leaderboard ID, out of the numbers.
@@ -72,9 +72,10 @@ await writeFile('web/clearfield-flight/game.js', hidden);
 
 const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 // Every page shows the studio's logo in the browser tab.
-const head = `${forward}<link rel="icon" href="/icon.svg" type="image/svg+xml">${open ? '' : '\n<meta name="robots" content="noindex, nofollow">'}`;
+// The old address and www serve the same pages; the canonical link tells search engines which one to list.
+const head = (path) => `${forward}<link rel="icon" href="/icon.svg" type="image/svg+xml">\n${open ? `<link rel="canonical" href="${home}${path}">` : '<meta name="robots" content="noindex, nofollow">'}`;
 await writeFile('web/clearfield-flight/index.html', page
-  .replace('<!--WEB-->', () => head + tracker)
+  .replace('<!--WEB-->', () => head('/clearfield-flight/') + tracker)
   .replace('<script>/*BUNDLE*/</script>', '<script type="module" src="game.js"></script>')
   .replace('<p id="build" hidden></p>', open ? '' : `<p id="build">Test build ${stamp}</p>`)
   .replace(/^\/\/ .*\n/gm, ''));
@@ -82,7 +83,7 @@ const front = await bundle({ entryPoints: ['src/site/home.js'], format: 'iife' }
 await writeFile('web/index.html', fill(await readFile('src/site/index.html', 'utf8'), '')
   .replace('<!--IG-->', account ? `<a class="insta" href="https://www.instagram.com/${account}/" target="_blank" rel="noopener" aria-label="Follow @${account} on Instagram">${camera}</a>` : '')
   .replace('<!--MAIL-->', talk)
-  .replace('<!--WEB-->', () => head + (counts ? tracker : ''))
+  .replace('<!--WEB-->', () => head('/') + (counts ? tracker : ''))
   .replace(/<!--WORD:(.+?)-->/g, (_, words) => lettering(words).replace('<svg ', /[gpy]/.test(words) ? '<svg class="deep" ' : '<svg '))
   .replace('/*HOME*/', () => front));
 if (open) {
