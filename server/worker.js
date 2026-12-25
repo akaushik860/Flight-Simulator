@@ -125,7 +125,7 @@ function tooFast(who, now, most = 20) {
 }
 
 // What the game reports (src/stats.js). Every five minutes has one row of totals, so a message costs one write.
-const COUNTED = ['opens', 'flights', 'landings', 'crashes', 'daily', 'boards', 'homes', 'instas'];
+const COUNTED = ['opens', 'flights', 'landings', 'crashes', 'daily', 'boards', 'homes', 'instas', 'sent', 'links', 'duels'];
 const SLOT = 300e3, PER_DAY = 864e5 / SLOT, BEAT = 120e3, IST = 66; // IST: slots between UTC and Indian time.
 // The free plan allows 100,000 requests and writes a day for everything here. Counting stops well before
 // that, so that it can never stop scores from being saved.

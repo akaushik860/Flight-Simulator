@@ -26,5 +26,13 @@ CREATE TABLE IF NOT EXISTS activity (
   daily INTEGER NOT NULL,
   boards INTEGER NOT NULL,
   homes INTEGER NOT NULL,
-  instas INTEGER NOT NULL
+  instas INTEGER NOT NULL,
+  sent INTEGER NOT NULL DEFAULT 0,
+  links INTEGER NOT NULL DEFAULT 0,
+  duels INTEGER NOT NULL DEFAULT 0
 );
+
+-- A database made before challenges between friends were counted needs these three lines once, before the new server:
+-- ALTER TABLE activity ADD COLUMN sent INTEGER NOT NULL DEFAULT 0;
+-- ALTER TABLE activity ADD COLUMN links INTEGER NOT NULL DEFAULT 0;
+-- ALTER TABLE activity ADD COLUMN duels INTEGER NOT NULL DEFAULT 0;

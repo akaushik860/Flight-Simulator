@@ -707,14 +707,17 @@ async function openCard() {
 const target = () => `https://${SITE}/${trip.dare ? `?${PARAM}=${pack({ ...trip.dare, name: $('cardName').value })}` : ''}`;
 const address = () => { $('cardWhats').href = `https://wa.me/?text=${encodeURIComponent(`${trip.card.message} ${target()}`)}`; };
 $('cardName').addEventListener('input', () => { save('nick', plainName($('cardName').value)); address(); });
+// One flight counts once, however many ways its challenge is sent.
+const sent = () => { if (trip.dare && !trip.sent) { trip.sent = true; track('challenge-sent'); } };
+$('cardWhats').addEventListener('click', sent);
 $('cardSend').addEventListener('click', async () => {
-  try { await navigator.share({ files: [card.file], text: `${trip.card.message} ${target()}` }); } catch (e) {
+  try { await navigator.share({ files: [card.file], text: `${trip.card.message} ${target()}` }); sent(); } catch (e) {
     if (e.name !== 'AbortError') { $('cardNote').textContent = 'Sharing did not work here. Save the picture instead.'; $('cardNote').hidden = false; }
   }
 });
 $('cardCopy').addEventListener('click', async () => {
   let words = trip.dare ? 'Challenge link copied' : 'Link copied';
-  try { await navigator.clipboard.writeText(target()); } catch { words = target(); }
+  try { await navigator.clipboard.writeText(target()); sent(); } catch { words = target(); }
   $('cardNote').textContent = words;
   $('cardNote').hidden = false;
 });
@@ -751,7 +754,7 @@ function openDuel(d) {
   $('duError').hidden = true;
   show('duel');
 }
-$('duGo').addEventListener('click', play);
+$('duGo').addEventListener('click', () => { track('challenge-played'); play(); });
 const flights = { types: TYPES, liveries: LIVERIES, times: TIMES, weathers: WEATHER, levels: LEVELS, runways: (code) => { const row = index.find(code); return row || code === 'CLEARFIELD' ? endsOf(row) : []; } };
 // What a friend would fly to beat this result, or null when the flight had no landing on a runway.
 function dare(l, score) {
@@ -1612,6 +1615,7 @@ else {
 }
 requestAnimationFrame(frame);
 startCounting(BOARD);
+if (found) track('challenge-opened');
 // Used by automated play tests.
 // For tests and debugging; left out of the web version.
 if (DEV) window.__sim = { get trial() { return trial; }, startDaily, showDaily, toMenu, sky, touch, get quality() { return quality; }, bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };

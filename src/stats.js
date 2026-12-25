@@ -1,7 +1,7 @@
 // Anonymous counts of what players do. Feedback goes to Umami, whose free plan has a monthly limit.
 // Everything else goes to our own server (server/worker.js) as plain totals, with nothing about who is playing.
 const ONLY = ['feedback'];
-const OURS = { 'flight-started': 'flights', landing: 'landings', crashed: 'crashes', 'daily-challenge': 'daily', 'leaderboard-opened': 'boards', 'home-clicked': 'homes', 'instagram-clicked': 'instas' };
+const OURS = { 'flight-started': 'flights', landing: 'landings', crashed: 'crashes', 'daily-challenge': 'daily', 'leaderboard-opened': 'boards', 'home-clicked': 'homes', 'instagram-clicked': 'instas', 'challenge-sent': 'sent', 'challenge-opened': 'links', 'challenge-played': 'duels' };
 export const BEAT = 120e3;
 let waiting = {}, server = null;
 
