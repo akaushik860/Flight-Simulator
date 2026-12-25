@@ -76,7 +76,7 @@ await writeFile('web/clearfield-flight/game.js', hidden);
 const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 // Every page shows the studio's logo in the browser tab.
 // The old address and www serve the same pages; the canonical link tells search engines which one to list.
-const head = (path) => `${forward}<link rel="icon" href="/icon.svg" type="image/svg+xml">\n${open ? `<link rel="canonical" href="${home}${path}">` : '<meta name="robots" content="noindex, nofollow">'}`;
+const head = (path) => `${forward}<link rel="icon" href="/favicon.ico" sizes="48x48">\n<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n${open ? `<link rel="canonical" href="${home}${path}">` : '<meta name="robots" content="noindex, nofollow">'}`;
 // Lets phones keep the game on the home screen, where it opens without the browser's bars. Computers are not
 // told about it, so their browsers show no install button.
 const app = `
