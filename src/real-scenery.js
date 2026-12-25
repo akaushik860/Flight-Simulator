@@ -9,12 +9,13 @@ import { Scatter } from './scatter.js';
 import { night, worn } from './conditions.js';
 import { dressBuildings } from './buildings.js';
 import { phone } from './touch.js';
+import { gfx } from './graphics.js';
 import savedLayouts from './data/layouts.json';
 
 const ELEV_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 // The 2016 layer is the CC BY 4.0 edition; later years are non-commercial only.
 const IMAGE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g';
-const ROOT_ZOOM = 8, MAX_ZOOM = 14, VIEW = 95000, SPLIT = phone ? 1.5 : 1.8, PARALLEL = 14;
+const ROOT_ZOOM = 8, MAX_ZOOM = 14, VIEW = 95000, PARALLEL = 14;
 
 async function get(url, type) {
   const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
@@ -380,7 +381,7 @@ export class RealScenery {
 
   #fineAt(t, p) {
     if (p.x < t.x0 || p.z < t.z0 || p.x > t.x0 + t.size || p.z > t.z0 + t.size) return false;
-    if (t.zoom === MAX_ZOOM || t.distance(p) >= t.size * SPLIT) return t.state === 'ready';
+    if (t.zoom === MAX_ZOOM || t.distance(p) >= t.size * gfx.split) return t.state === 'ready';
     return !!t.children?.some((c) => this.#fineAt(c, p));
   }
 
@@ -460,7 +461,7 @@ export class RealScenery {
   #visit(t, plane) {
     const d = t.distance(plane);
     t.used = this.frame;
-    if (t.zoom < (this.hurry ? 11 : MAX_ZOOM) && d < t.size * SPLIT) {
+    if (t.zoom < (this.hurry ? 11 : MAX_ZOOM) && d < t.size * gfx.split) {
       if (!t.children) t.children = [0, 1, 2, 3].map((i) => new Tile(this, t.zoom + 1, t.tx * 2 + (i & 1), t.ty * 2 + (i >> 1)));
       const near = t.children.filter((c) => c.distance(plane) < VIEW);
       if (near.every((c) => c.state === 'ready')) {

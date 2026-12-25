@@ -24,6 +24,9 @@ import { drawCard, cardText, SITE } from './card.js';
 import { load, save, arriving } from './store.js';
 import { Board, report } from './board.js';
 import { Updates } from './updates.js';
+import { SmallWindow } from './window.js';
+import { GRAPHICS, gfx, useGraphics, firstPick, gpuName } from './graphics.js';
+import { Glow } from './glow.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
 import { Shake } from './shake.js';
@@ -40,6 +43,9 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
+const savedGraphics = load('graphics', null);
+useGraphics(savedGraphics in GRAPHICS ? savedGraphics : firstPick(gpuName(renderer.getContext()), navigator.hardwareConcurrency ?? 4, phone), phone);
+const glow = new Glow();
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 250000);
 const world = new World(scene);
@@ -91,8 +97,7 @@ let snap = true;
 // `taxi` is the ground part of a departure, `trip` what the crew and passengers have gone through.
 let taxi = null, trip = null;
 let route = null, nav = null, warp = 1, rate = 1, notice = { text: '', until: 0 };
-// Phone screens are so fine that 1.5 dots per point already look sharp.
-let quality = Math.min(devicePixelRatio, phone ? 1.5 : 2);
+let quality = Math.min(devicePixelRatio, gfx.dots);
 
 function resize() {
   renderer.setPixelRatio(quality);
@@ -131,6 +136,7 @@ function show(id) {
   $('credit').hidden = !(world.scenery instanceof RealScenery);
   board.close();
   updates.close(false);
+  settings.close(false);
   if (id) $(id).querySelector(id === 'result' ? '[data-again]' : id === 'menu' ? '#dGo' : 'input, button')?.focus({ preventScroll: true });
   else document.activeElement?.blur();
 }
@@ -175,6 +181,7 @@ function refreshMenu() {
   $('offline').hidden = trip;
   $('typeNote').textContent = TYPES[choice.type].note;
   $('levelNote').textContent = LEVELS[choice.level].note;
+  $('paceNote').textContent = choice.pace === 'quick' ? 'Time runs a little faster, so there is less waiting.' : 'Everything takes as long as in real life.';
   $('summary').textContent = '';
   if (trip) {
     if (choice.from === choice.to) $('summary').textContent = 'Choose two different airports.';
@@ -639,6 +646,7 @@ function takePhoto() {
   shot.lookAt(x, y + 1.5, z);
   shot.updateProjectionMatrix();
   renderer.render(scene, shot);
+  if (gfx.glow) glow.apply(renderer, 0.28 + 0.5 * night.value);
   const out = document.createElement('canvas'), w = aspect < need ? canvas.width : canvas.height * need, h = w / need;
   out.width = Math.min(W, Math.round(w)); out.height = Math.round(out.width / need);
   out.getContext('2d').drawImage(canvas, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h, 0, 0, out.width, out.height);
@@ -697,8 +705,16 @@ const board = new Board(BOARD, () => challenge(dayOf()), (rank) => {
   if (!trip?.words) return;
   trip.card = cardText({ ...trip.words, rank });
 }, (day) => challenge(day).kind);
-const updates = new Updates(() => board.close());
-$('bOpen').addEventListener('click', () => updates.close(false));
+const updates = new Updates(() => { board.close(); settings.close(false); });
+const settings = new SmallWindow($('settings'), [...document.querySelectorAll('[data-settings]')], $('sClose'), () => {
+  board.close();
+  updates.close(false);
+  // A flight keeps the difficulty and pace it began with.
+  const held = state !== 'menu';
+  $('sHeld').hidden = !held;
+  $('level').disabled = $('pace').disabled = held;
+});
+$('bOpen').addEventListener('click', () => { updates.close(false); settings.close(false); });
 function showDaily() {
   board.strip();
   const c = challenge(dayOf()), { best, streak } = standing(load('daily', null), c.day);
@@ -853,6 +869,8 @@ for (const [id, set] of [['time', TIMES], ['weather', WEATHER], ['pace', { quick
   $(id).append(...Object.entries(set).map(([key, v]) => new Option(v.name, key)));
   $(id).addEventListener('change', () => { choice[id] = $(id).value; if (id === 'level') save('level', choice.level); applyConditions(); refreshMenu(); });
 }
+$('graphics').append(...Object.entries(GRAPHICS).map(([key, g]) => Object.assign(document.createElement('button'), { value: key, textContent: g.name, onclick: () => setGraphics(key) })));
+showGraphics();
 $('type').addEventListener('change', () => { changeType($('type').value); refreshMenu(); });
 for (const [key, l] of Object.entries(LIVERIES)) {
   if (l.hidden) continue;
@@ -1365,6 +1383,22 @@ function tuneQuality(dt) {
   } else pace.before = 0;
 }
 
+// The player's own choice of graphics, taken over at once.
+function setGraphics(level) {
+  useGraphics(level, phone);
+  save('graphics', level);
+  world.setGraphics();
+  if (!gfx.glow) glow.dispose();
+  quality = Math.min(devicePixelRatio, gfx.dots);
+  Object.assign(pace, { sum: 0, n: 0, before: 0, locked: false });
+  resize();
+  showGraphics();
+}
+function showGraphics() {
+  for (const b of $('graphics').children) b.setAttribute('aria-pressed', b.value === gfx.level);
+  $('graphicsNote').textContent = gfx.note;
+}
+
 const STEP = 1 / 120;
 let last = performance.now(), acc = 0, steps = 0;
 function frame(now) {
@@ -1460,6 +1494,8 @@ function tick(dt) {
   }
   if (state === 'fly' && !trip.photo && craft.hasFlown && !craft.onGround && craft.vel.y < -0.4 && craft.agl < 13 && craft.env.runwayAt(craft.pos.x, craft.pos.z)) trip.photo = takePhoto();
   renderer.render(scene, camera);
+  // Lamps in the dark should glow more than a bright day sky.
+  if (gfx.glow) glow.apply(renderer, 0.28 + 0.5 * night.value);
 }
 const radar = () => (choice.weather === 'changing' ? sky.cells : []);
 

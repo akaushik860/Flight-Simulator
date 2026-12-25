@@ -10,6 +10,8 @@ import { blockShape } from './scatter.js';
 import { Ramp } from './ramp.js';
 import { buildRunway, disposeTree } from './runway-mesh.js';
 import { phone } from './touch.js';
+import { Clouds, tileNoise } from './clouds.js';
+import { gfx } from './graphics.js';
 
 const CHUNK = 4000, SEGS = 40, RADIUS = 6;
 const col = (hex) => new THREE.Color(hex);
@@ -139,30 +141,6 @@ function buildTown() {
   return mesh;
 }
 
-function buildClouds() {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 128;
-  const g = cv.getContext('2d');
-  const r = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-  r.addColorStop(0, 'rgba(255,255,255,.85)'); r.addColorStop(0.5, 'rgba(250,252,255,.42)'); r.addColorStop(1, 'rgba(245,249,255,0)');
-  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
-  const map = new THREE.CanvasTexture(cv);
-  const group = new THREE.Group();
-  for (let i = 0; i < 46; i++) {
-    const cloud = new THREE.Group();
-    cloud.position.set((hash(i, 1) - 0.5) * 36000, 1500 + hash(i, 2) * 900, (hash(i, 3) - 0.5) * 36000);
-    const size = 350 + hash(i, 4) * 500;
-    for (let k = 0; k < 9; k++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, opacity: 0.8, transparent: true }));
-      s.position.set((hash(i, k + 10) - 0.5) * size * 2.2, (hash(i, k + 30) - 0.3) * size * 0.35, (hash(i, k + 50) - 0.5) * size * 1.5);
-      s.scale.set(size * (0.8 + hash(k, i) * 0.6), size * 0.5, 1);
-      cloud.add(s);
-    }
-    group.add(cloud);
-  }
-  return group;
-}
-
 export class ClearfieldScenery {
   constructor() {
     this.env = clearfield;
@@ -226,6 +204,16 @@ function layout() {
     ...BUILDINGS.map((b) => ({ kind: b.kind, height: b.h, pts: rect(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2) }))];
 }
 
+// The picture that high thin cloud is made from.
+function wisps() {
+  const N = 256, map = new THREE.DataTexture(Uint8Array.from(tileNoise(N, 4, 6, 5), (v) => Math.min(1, Math.max(0, (v - 0.2) * 1.7)) * 255), N, N, THREE.RedFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = map.needsUpdate = true;
+  return map;
+}
+
 const STILL = new THREE.Vector3();
 
 // Sky, sun and clouds, plus whichever scenery is loaded.
@@ -235,25 +223,40 @@ export class World {
     scene.fog = new THREE.Fog(0xffffff, 6000, 20000);
     this.sunDir = new THREE.Vector3();
     this.exposure = 1;
-    this.u = { haze: { value: new THREE.Color() }, zenith: { value: new THREE.Color() }, sun: { value: this.sunDir }, glow: { value: new THREE.Color() }, disc: { value: 1 }, stars: { value: 0 }, flash: { value: 0 } };
+    this.u = { haze: { value: new THREE.Color() }, zenith: { value: new THREE.Color() }, sun: { value: this.sunDir }, glow: { value: new THREE.Color() }, disc: { value: 1 }, stars: { value: 0 }, flash: { value: 0 }, band: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, open: { value: 1 }, thin: { value: 0 }, wisp: { value: wisps() } };
 
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false,
       uniforms: this.u,
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `uniform vec3 haze, zenith, sun, glow; uniform float disc, stars, flash; varying vec3 d;
+      fragmentShader: `uniform vec3 haze, zenith, sun, glow, band, mid; uniform float disc, stars, flash, open, thin; uniform sampler2D wisp; varying vec3 d;
         float h3(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         void main(){ vec3 n = normalize(d);
-          vec3 c = mix(haze, zenith, pow(clamp((n.y - .045) / .955, 0., 1.), .6));
-          float s = max(dot(n, sun), 0.);
-          c += glow * disc * (pow(s, 900.) * 2. + pow(s, 12.) * .16);
+          // The horizon stays the colour of the fog, so far ground melts into it.
+          float up = clamp((n.y - .03) / .97, 0., 1.), s = max(dot(n, sun), 0.);
+          vec3 c = mix(haze, mix(haze, mid, open), smoothstep(0., .22, up));
+          c = mix(c, zenith, smoothstep(.02, .85, pow(up, .72)));
+          vec2 flat2 = n.xz / max(length(n.xz), 1e-3), sunward = sun.xz / max(length(sun.xz), 1e-3);
+          float side = pow(max(dot(flat2, sunward) * .5 + .5, 0.), 5.);
+          c = mix(c, band, open * side * .8 * smoothstep(-.02, .03, n.y) * exp(-max(n.y, 0.) * 7.5));
+          float veil = 0.;
+          if (thin > .01 && n.y > .03) {
+            // High thin cloud: long streaks, stretched one way and torn by a second layer.
+            vec2 q = n.xz / (n.y + .12);
+            float a = texture2D(wisp, q * vec2(.07, .2) + .3).r, b = texture2D(wisp, q.yx * vec2(.23, .11) + a * .12).r;
+            veil = smoothstep(.5, .95, a * .62 + b * .55) * smoothstep(.03, .22, n.y) * thin;
+            c = mix(c, mix(c, haze * 1.08 + glow * disc * pow(s, 5.) * .35, .8), veil * .75);
+          }
+          c += glow * disc * (smoothstep(.99955, .9998, s) * 3. + pow(s, 1400.) * .9 + pow(s, 180.) * .28 + pow(s, 14.) * .15) * (1. - veil * .4);
           if (stars > .01 && n.y > 0.) {
             vec3 q = n * 190., i = floor(q); float r = h3(i);
-            c += stars * smoothstep(.03, .3, n.y) * step(.988, r) * (1. - smoothstep(.1, .42, distance(fract(q), vec3(.5)))) * (r - .985) * 70.;
+            c += stars * (1. - veil) * smoothstep(.03, .3, n.y) * step(.988, r) * (1. - smoothstep(.1, .42, distance(fract(q), vec3(.5)))) * (r - .985) * 70.;
           }
           c += vec3(.6, .68, .9) * flash * (.35 + .3 * n.y);
           gl_FragColor = vec4(c, 1.);
           #include <colorspace_fragment>
+          // A trace of grain hides colour steps.
+          gl_FragColor.rgb += (h3(vec3(gl_FragCoord.xy, 1.)) - .5) / 255.;
         }`,
     }));
     this.sky.renderOrder = -10;
@@ -264,22 +267,33 @@ export class World {
     scene.add(this.fill);
     this.sun = new THREE.DirectionalLight();
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.setScalar(phone ? 1024 : 2048);
-    Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 2500 });
+    Object.assign(this.sun.shadow.camera, { near: 1, far: 2500 });
     this.sun.shadow.normalBias = 0.15;
     scene.add(this.sun, this.sun.target);
 
-    this.clouds = buildClouds();
-    scene.add(this.clouds);
+    this.clouds = new Clouds();
+    scene.add(this.clouds.mesh);
 
     this.rain = new Rain();
     this.lightning = new Lightning();
-    this.deck = cloudDeck();
+    this.deck = cloudDeck(this.sunDir);
     this.tower = new StormCloud();
     // Landing lights shine on the ground after dark.
     this.lamp = new THREE.SpotLight(0xfff1d6, 0, 1000, 0.3, 0.8, 1);
     scene.add(this.tower.group, this.rain.mesh, this.lightning.mesh, this.deck, this.lamp, this.lamp.target);
     this.setConditions('day', 'clear');
+    this.setGraphics();
+  }
+
+  // Takes over the graphics level in use, also in the middle of a flight.
+  setGraphics() {
+    const { shadow } = this.sun, r = gfx.reach;
+    shadow.mapSize.setScalar(gfx.shade);
+    Object.assign(shadow.camera, { left: -r, right: r, top: r, bottom: -r });
+    shadow.camera.updateProjectionMatrix();
+    shadow.map?.dispose();
+    shadow.map = null;
+    this.clouds.build();
   }
 
   setConditions(time, weather) {
@@ -291,7 +305,9 @@ export class World {
     this.fill.color.set(t.above);
     this.fill.groundColor.set(t.below);
     this.u.glow.value.set(t.glow);
-    this.tint = null;
+    this.u.band.value.set(t.band);
+    this.u.mid.value.set(t.mid);
+    this.clouds.uniforms.sun.value.copy(this.sunDir);
     this.setWeather(WEATHER[weather]);
   }
 
@@ -300,10 +316,11 @@ export class World {
     const { time: t } = this;
     this.weather = w;
     night.value = Math.max(t.night, w.cover * (0.2 + 0.2 * w.storm));
-    const tint = Math.round((1 - w.cover * (1 - 0.5 * w.dim)) * 50) / 50;
-    if (tint === this.tint) return;
-    this.tint = tint;
-    for (const c of this.clouds.children) for (const s of c.children) s.material.color.set(t.cloud).multiplyScalar(tint);
+    const tint = 1 - w.cover * (1 - 0.5 * w.dim), c = this.clouds.uniforms;
+    // Under a closed sky no sun reaches the clouds, so both sides look alike.
+    c.shade.value.set(t.under).multiplyScalar(tint);
+    c.lit.value.set(t.cloud).multiplyScalar(1.25 * tint).lerp(c.shade.value, w.cover * 0.6);
+    c.rim.value.set(t.glow).multiplyScalar(t.disc * 0.7 * (1 - w.cover));
   }
 
   // Blends clear air above the clouds with the weather below them.
@@ -322,18 +339,22 @@ export class World {
     u.zenith.value.set(t.zenith).lerp(grey.clone().multiplyScalar(0.72), Math.max(under, within));
     u.disc.value = t.disc * (1 - under);
     u.stars.value = t.stars * (1 - under);
+    u.open.value = 1 - Math.max(under, within);
+    u.thin.value = gfx.cirrus * u.open.value * (1 - 0.75 * t.night);
     u.flash.value = flash * under;
     scene.fog.color.copy(u.haze.value).add(col(0x8a9ac8).multiplyScalar(flash * under * 0.35));
     const [near, far] = this.scenery.fog, thick = w.fog ?? [near, far], mix = (a, b, k) => a + (b - a) * k;
     scene.fog.near = mix(mix(near, thick[0], under), 5, within);
     scene.fog.far = mix(mix(far, Math.min(far, thick[1]), under), 420, within);
-    this.sun.intensity = t.power * (1 - under * (0.85 + 0.08 * w.storm));
-    this.fill.intensity = t.fill * (1 - under * (0.2 + 0.22 * w.storm)) + flash * under * 1.6;
+    this.sun.intensity = t.power * gfx.sun * (1 - under * (0.85 + 0.08 * w.storm));
+    this.fill.intensity = t.fill * (gfx.fill + (1 - gfx.fill) * Math.min(1, t.night * 1.5)) * (1 - under * (0.2 + 0.22 * w.storm)) + flash * under * 1.6;
     this.deck.visible = w.cover > 0.01;
     this.deck.material.opacity = w.cover;
     this.deck.position.set(Math.round(camera.position.x / DECK_TILE) * DECK_TILE, this.deckY, Math.round(camera.position.z / DECK_TILE) * DECK_TILE);
     this.deck.material.color.set(y > this.deckY ? t.cloud : t.grey).multiplyScalar(y > this.deckY ? 0.9 : 0.95 * w.dim).addScalar(flash * 0.3);
-    this.clouds.visible = w.cover < 0.6 || y < this.deckY;
+    this.clouds.uniforms.haze.value.copy(scene.fog.color);
+    this.clouds.uniforms.fog.value.set(scene.fog.near, Math.max(scene.fog.far, this.clouds.span * (1 - under) * 0.55));
+    this.clouds.mesh.visible = w.cover < 0.6 || y < this.deckY;
     this.tower.update(camera, t, w.storm, dt);
     return strike;
   }
@@ -360,23 +381,17 @@ export class World {
     this.scenery = scenery;
     this.scene.add(scenery.group);
     this.deckY = undefined;
-    this.clouds.position.y = scenery.cloudBase;
+    this.clouds.base = scenery.cloudBase;
+    this.clouds.wait = 0;
   }
 
-  shiftClouds(dx, dz) { for (const c of this.clouds.children) { c.position.x += dx; c.position.z += dz; } }
+  shiftClouds(dx, dz) { this.clouds.shift(dx, dz); }
 
   update(plane, camera, budget) {
     this.scenery.update(plane, camera, budget);
     this.sky.position.copy(camera.position);
     this.sun.position.copy(plane).addScaledVector(this.sunDir, 500);
     this.sun.target.position.copy(plane);
-    for (const c of this.clouds.children) {
-      for (const k of ['x', 'z']) {
-        const d = c.position[k] - plane[k];
-        if (d > 18000) c.position[k] -= 36000;
-        else if (d < -18000) c.position[k] += 36000;
-      }
-    }
+    this.clouds.update(plane, camera.position);
   }
 }
-

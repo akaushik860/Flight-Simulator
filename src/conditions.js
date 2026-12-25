@@ -1,10 +1,11 @@
 // Time of day and weather presets, and shader pieces that react to darkness.
+// `band` is the light low in the sky on the sun's side, `mid` the colour halfway up, `under` a cloud's shaded side.
 export const night = { value: 0 };
 
 export const TIMES = {
-  day: { name: 'Day', sun: [-0.55, 0.62, 0.45], light: 0xfff0d8, power: 2.6, above: 0xcfe4f7, below: 0x72775a, fill: 1.5, haze: 0xbdd3e4, zenith: 0x2f6fb4, glow: 0xffd999, disc: 1, cloud: 0xffffff, grey: 0x909ba3, night: 0, stars: 0, exposure: 1.05, shine: 1 },
-  evening: { name: 'Evening', sun: [-0.86, 0.13, -0.42], light: 0xff9a52, power: 2.5, above: 0x9a92c4, below: 0x8a6e5c, fill: 1.45, haze: 0xe2a27c, zenith: 0x3a4a86, glow: 0xff8a3c, disc: 1.6, cloud: 0xf3b193, grey: 0x6f666e, night: 0.45, stars: 0, exposure: 1.05, shine: 0.6 },
-  night: { name: 'Night', sun: [0.42, 0.6, -0.55], light: 0x9fb6e6, power: 0.34, above: 0x33436b, below: 0x1a1d26, fill: 0.5, haze: 0x141d33, zenith: 0x050914, glow: 0xb9c8ee, disc: 0.45, cloud: 0x2a3348, grey: 0x10151d, night: 1, stars: 1, exposure: 1.25, shine: 0.09 },
+  day: { name: 'Day', sun: [-0.55, 0.62, 0.45], light: 0xfff0d8, power: 2.6, above: 0xcfe4f7, below: 0x72775a, fill: 1.5, haze: 0xbdd3e4, zenith: 0x2f6fb4, glow: 0xffd999, disc: 1, cloud: 0xffffff, under: 0x8ea3bb, band: 0xf3ead6, mid: 0x7fb0dc, grey: 0x909ba3, night: 0, stars: 0, exposure: 1.05, shine: 1 },
+  evening: { name: 'Evening', sun: [-0.86, 0.13, -0.42], light: 0xff9a52, power: 2.5, above: 0x9a92c4, below: 0x8a6e5c, fill: 1.45, haze: 0xe2a27c, zenith: 0x3a4a86, glow: 0xff8a3c, disc: 1.6, cloud: 0xffbf94, under: 0x7d6a86, band: 0xff9440, mid: 0xa98a9c, grey: 0x6f666e, night: 0.45, stars: 0, exposure: 1.05, shine: 0.6 },
+  night: { name: 'Night', sun: [0.42, 0.6, -0.55], light: 0x9fb6e6, power: 0.34, above: 0x33436b, below: 0x1a1d26, fill: 0.5, haze: 0x141d33, zenith: 0x050914, glow: 0xb9c8ee, disc: 0.45, cloud: 0x2f3a54, under: 0x10151f, band: 0x243456, mid: 0x0c1426, grey: 0x10151d, night: 1, stars: 1, exposure: 1.25, shine: 0.09 },
 };
 
 // `cover` is how closed the cloud layer is; fog distances are in metres.

@@ -1,5 +1,7 @@
 // Rain streaks, the cloud layer they fall from, and lightning.
 import * as THREE from 'three';
+import { puffs, tileNoise } from './clouds.js';
+import { hash } from './terrain.js';
 
 const BOX = 48, DROPS = 9000;
 
@@ -53,26 +55,30 @@ export class Rain {
   }
 }
 
-export function cloudDeck() {
-  const cv = document.createElement('canvas'), N = 512;
-  cv.width = cv.height = N;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#c9ced3'; g.fillRect(0, 0, N, N);
-  for (let i = 0; i < 420; i++) {
-    const x = Math.random() * N, y = Math.random() * N, r = 14 + Math.random() * 62, v = Math.random() > 0.45 ? 255 : 150;
-    // Drawn nine times so the pattern repeats without seams.
-    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
-      const s = g.createRadialGradient(x + ox, y + oy, 1, x + ox, y + oy, r);
-      s.addColorStop(0, `rgba(${v},${v},${v},.22)`); s.addColorStop(1, `rgba(${v},${v},${v},0)`);
-      g.fillStyle = s; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
-    }
-  }
-  const map = new THREE.CanvasTexture(cv);
+// The closed cloud layer. Two sizes of the same bumpy picture move against each other so it never looks
+// tiled, and the side of each bump away from the sun is darker.
+export function cloudDeck(sun) {
+  const N = 256, h = tileNoise(N, 5, 6, 9), data = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) { data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = Math.min(1, Math.max(0, (h[i] - 0.25) * 2)) * 255; data[i * 4 + 3] = 255; }
+  const map = new THREE.DataTexture(data, N, N);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(24, 24);
-  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
   map.anisotropy = 8;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(240000, 240000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, transparent: true }));
+  map.needsUpdate = true;
+  const material = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, transparent: true });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSun = { value: sun };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
+        uniform vec3 uSun;
+        float bump(vec2 p){ return texture2D(map, p).r * .6 + texture2D(map, p.yx * 3. + .37).r * .28 + texture2D(map, p * 9. + .11).r * .12; }`)
+      .replace('#include <map_fragment>', `float b0 = bump(vMapUv), b1 = bump(vMapUv + vec2(uSun.x, -uSun.z) * .012);
+        diffuseColor.rgb *= clamp(.58 + b0 * .42 + (b0 - b1) * 1.5, .35, 1.15);`);
+  };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(240000, 240000).rotateX(-Math.PI / 2), material);
   m.frustumCulled = false;
   m.renderOrder = -1;
   return m;
@@ -82,22 +88,34 @@ export const DECK_TILE = 10000;
 // A thunderstorm seen from outside: a dark tower with a flat top, lit from within by lightning.
 export class StormCloud {
   constructor() {
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 128;
-    const g = cv.getContext('2d'), r = g.createRadialGradient(64, 64, 4, 64, 64, 63);
-    r.addColorStop(0, 'rgba(255,255,255,.95)'); r.addColorStop(0.55, 'rgba(255,255,255,.6)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
-    const map = new THREE.CanvasTexture(cv);
+    // The same puffs as the small clouds, lit from above.
+    const from = puffs().image, half = from.width / 2, maps = [0, 1, 2, 3].map((k) => {
+      const data = new Uint8Array(half * half * 4);
+      for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
+        const i = ((y + (k >> 1) * half) * from.width + x + (k & 1) * half) * 4, o = (y * half + x) * 4;
+        data[o] = data[o + 1] = data[o + 2] = 130 + from.data[i + 1] * 0.49;
+        data[o + 3] = from.data[i + 3];
+      }
+      const map = new THREE.DataTexture(data, half, half);
+      map.magFilter = THREE.LinearFilter;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      map.generateMipmaps = map.needsUpdate = true;
+      return map;
+    });
     this.group = new THREE.Group();
     this.group.visible = false;
     for (let i = 0; i < 34; i++) {
       const h = i / 33, top = h > 0.8, wide = top ? 6200 : 3600 - 900 * h, a = i * 2.4;
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, transparent: true, fog: false }));
-      s.position.set(Math.cos(a) * wide * (0.35 + 0.4 * ((i * 0.618) % 1)), 900 + h * 8200, Math.sin(a) * wide * (0.35 + 0.4 * ((i * 0.382) % 1)));
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: maps[i % 4], depthWrite: false, transparent: true, fog: false }));
+      s.position.set(Math.cos(a) * wide * (0.2 + 0.75 * ((i * 0.618) % 1)), 900 + h * 8200, Math.sin(a) * wide * (0.2 + 0.75 * ((i * 0.382) % 1)));
       s.scale.set(top ? 8200 : 5200, top ? 2300 : 3600, 1);
-      s.userData.shade = 0.13 + 0.3 * h * h;
+      s.userData.shade = 0.42 + 0.95 * h * h;
+      s.material.rotation = (hash(i, 5) - 0.5) * 0.7;
       this.group.add(s);
     }
+    this.spot = 0;
+    this.dark = new THREE.Color();
+    this.pale = new THREE.Color();
     this.flash = 0;
     this.wait = 3;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -114,10 +132,13 @@ export class StormCloud {
     if (!this.group.visible) return;
     this.flash *= Math.exp(-dt * 6);
     if ((this.wait -= dt) < 0) { this.wait = 1.5 + Math.random() * 5; this.flash = this.calm ? 0.15 : 0.9; this.spot = Math.floor(Math.random() * 26); }
-    const day = 1 - 0.82 * time.night;
+    // Dark below and paler at the top, in the colours of the hour, with some haze from the distance.
+    this.dark.set(time.under);
+    this.pale.set(time.haze);
     this.group.children.forEach((s, i) => {
       const lit = Math.max(0, 1 - Math.abs(i - this.spot) / 6) * this.flash;
-      s.material.color.setRGB(s.userData.shade * day + lit * 0.9, s.userData.shade * day * 1.05 + lit * 0.92, s.userData.shade * day * 1.16 + lit);
+      s.material.color.copy(this.dark).multiplyScalar(s.userData.shade).lerp(this.pale, 0.16);
+      s.material.color.r += lit * 0.9; s.material.color.g += lit * 0.92; s.material.color.b += lit;
       s.material.opacity = 0.9 * Math.max(0, 1 - inside * 2.5);
     });
   }

@@ -58,7 +58,7 @@ button[aria-pressed=true] { background: #3a5564; } .seg button[aria-pressed=true
 .slot small { display: block; color: var(--dim); font-size: 12px; font-weight: 500; } .slot strong { display: block; font-size: 16px; } .slot span { color: var(--dim); font-size: 13px; font-weight: 400; }
 #searchLabel { margin-top: 14px; }
 .kit { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; } .kit label { margin: 0; } .kit span { color: var(--dim); font-size: 13px; } .kit select { padding: 7px 10px; }
-#levelNote { margin: -4px 0 12px; color: var(--dim); font-size: 13px; } .trio label { flex: 1; font-size: 13px; } .trio select { display: block; width: 100%; margin-top: 4px; }
+.trio label { flex: 1; font-size: 13px; } .trio select { display: block; width: 100%; margin-top: 4px; }
 #liveryChip { width: 34px; height: 24px; border-radius: 4px; border: 1px solid #546772; } .kit > label[for] { width: 58px; }
 #nav { position: absolute; left: 14px; top: 14px; width: 292px; padding: 11px 14px; background: var(--panel); border-radius: 6px; font-size: 14px; }
 #nav dl { display: none; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; } #nav.trip dl { display: grid; } #nav dt { color: var(--dim); } #nav dd { margin: 0; font-weight: 600; }
@@ -115,11 +115,13 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 .touch:not(.tall) #board { display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; } .touch:not(.tall) #board[hidden] { display: none; } .touch:not(.tall) #board .top { grid-column: 1 / 3; } .touch:not(.tall) #podium { grid-area: 3 / 1 / 5 / 2; align-self: end; } .touch:not(.tall) #board .seg { grid-area: 2 / 1; } .touch:not(.tall) #board .list { grid-area: 2 / 2 / 4 / 3; } .touch:not(.tall) #board .foot { grid-area: 4 / 2; } .touch:not(.tall) #bRemove { padding: 4px 0 0; min-height: 0; }
 /* The note about new updates, and its small window. */
 #uOpen { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; margin-bottom: 12px; padding: 8px 14px; border-radius: 6px; background: linear-gradient(100deg, #ffd65e, #ffa14a 55%, #ff7a6b); color: #211a3a; text-align: left; } #uOpen:hover { background: linear-gradient(100deg, #ffe07f, #ffb26b 55%, #ff9285); } #uOpen b { flex: 1; font-size: 17px; font-weight: 800; } #uOpen span { font-size: 14px; } #uDot { width: 9px; height: 9px; border-radius: 50%; background: #211a3a; } #uDot[hidden] { display: none; }
-#updates { position: fixed; z-index: 6; right: clamp(16px, 4vw, 60px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 20px 24px; background: #0c1318f7; border-radius: 8px; } #updates[hidden] { display: none; }
-#updates .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; } #updates h2 { margin: 0; font-size: 26px; } #uClose { width: 44px; height: 44px; padding: 0; flex: none; } #uClose svg { width: 16px; height: 16px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.pop { position: fixed; z-index: 6; right: clamp(16px, 4vw, 60px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 20px 24px; background: #0c1318f7; border-radius: 8px; } .pop[hidden] { display: none; }
+.pop .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; } .pop h2 { margin: 0; font-size: 26px; } .pop .top button { width: 44px; height: 44px; padding: 0; flex: none; } .pop .top svg { width: 16px; height: 16px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; }
 #uList { min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 0; } #uList li { padding: 8px 0; border-bottom: 1px solid #22303a; line-height: 1.4; } #uList li:last-child { border: 0; } #uList strong { display: block; font-size: 15px; } #uList span { font-size: 14px; color: var(--dim); } #uList:focus-visible { outline: 3px solid #fff; }
-@media (max-width: 959px) { #updates { right: 50%; transform: translate(50%, -50%); background: #0c1318; box-shadow: 0 0 0 100vmax #0009; } }
-.touch.tall #weather { padding-left: 9px; padding-right: 2px; }
+@media (max-width: 959px) { .pop { right: 50%; transform: translate(50%, -50%); background: #0c1318; box-shadow: 0 0 0 100vmax #0009; } }
+.touch.tall :is(#weather, #begin) { padding-left: 9px; padding-right: 2px; }
+#settings { overflow: auto; } #settings p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--dim); } .opt { padding: 12px 0; border-top: 1px solid #22303a; } .opt > div:not(.seg) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; } .opt label { margin: 0; } .opt b { font-weight: 600; } .opt select, .opt > div:not(.seg) > button { width: 150px; min-height: 42px; padding: 7px 10px; text-align: left; border: 1px solid #546772; } .opt .seg { margin: 8px 0; } .opt p + p { margin-top: 6px !important; } select:disabled { opacity: .5; }
+.toSet { display: flex; align-items: center; gap: 8px; margin-left: auto; padding: 11px 14px; } .toSet svg { width: 20px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; } .touch.tall #menu > .row:not(#extras) { flex-wrap: nowrap; gap: 8px; } .touch.tall #menu > .row:not(#extras) button { padding: 11px 14px; } .touch.tall .toSet span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #by { margin: 14px 0 0; font-size: 13px; } #by a { color: var(--text); }
 #touch, .bytouch, #deck .slim { display: none; }
 /* Touch screens. --l, --r and --b keep clear of rounded corners and the camera notch. */
@@ -215,13 +217,11 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   </div>
   <div class="kit"><label for="livery">Airline</label><select id="livery"></select><i id="liveryChip"></i></div>
   <div class="kit"><label for="type">Aircraft</label><select id="type"></select><span id="typeNote"></span></div>
-  <div class="kit trio"><label>Time<select id="time"></select></label><label>Weather<select id="weather"></select></label><label>Pace<select id="pace"></select></label></div>
-  <div class="kit trio"><label>Difficulty<select id="level"></select></label><label>Take-off starts at<select id="begin"></select></label></div>
-  <p id="levelNote"></p>
+  <div class="kit trio"><label>Time<select id="time"></select></label><label>Weather<select id="weather"></select></label><label>Starts at<select id="begin"></select></label></div>
   <p id="summary" class="onlytrip"></p>
   <div id="menuError" class="error" role="alert" hidden></div>
-  <div class="row notrip"><button class="main" data-start="takeoff">Take off</button><button data-start="approach">Practise landing</button></div>
-  <div class="row onlytrip"><button class="main" data-start="route">Start flight</button></div>
+  <div class="row notrip"><button class="main" data-start="takeoff">Take off</button><button data-start="approach">Practise landing</button><button class="toSet" data-settings aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 3h9m5 0h4M1 8h2m5 0h11M1 13h8m5 0h5"/><circle cx="12.5" cy="3" r="2"/><circle cx="5.5" cy="8" r="2"/><circle cx="11.5" cy="13" r="2"/></svg><span>Settings</span></button></div>
+  <div class="row onlytrip"><button class="main" data-start="route">Start flight</button><button class="toSet" data-settings aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 3h9m5 0h4M1 8h2m5 0h11M1 13h8m5 0h5"/><circle cx="12.5" cy="3" r="2"/><circle cx="5.5" cy="8" r="2"/><circle cx="11.5" cy="13" r="2"/></svg><span>Settings</span></button></div>
   <details><summary>Controls</summary><dl class="keys bytouch">
     <dt>Lever</dt><dd>Slide for thrust, up to 30% while taxiing</dd><dt>Stick</dt><dd>Down lifts the nose, up lowers it, sideways banks. Steers on the ground</dd>
     <dt>Brake</dt><dd>Hold to brake. After landing it also reverses the engines</dd><dt>View</dt><dd>Chase, cockpit, window seat, orbit, tower. Drag to look around, pinch to zoom. Reset view goes back to the start</dd>
@@ -231,7 +231,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
     <dt>A / D</dt><dd>Rudder, steer on the ground</dd><dt>F / V</dt><dd>Flaps down / up</dd><dt>G</dt><dd>Landing gear</dd>
     <dt>X</dt><dd>Spoilers</dd><dt>Space</dt><dd>Brakes</dd><dt>C</dt><dd>Change view: chase, cockpit, window seat, orbit, tower. Drag to look around</dd><dt>Z</dt><dd>Autopilot, or automatic taxi on the ground</dd><dt>T</dt><dd>Speed up time, autopilot only</dd><dt>E</dt><dd>Start the engines at the gate</dd><dt>N</dt><dd>Skip the taxi, or skip ahead on a route</dd><dt>B</dt><dd>Go around a storm ahead</dd><dt>L / K</dt><dd>Time of day / weather</dd><dt>P / R</dt><dd>Pause / restart</dd>
   </dl></details>
-  <div class="row" id="extras"><button data-music>Music on</button><button id="full" hidden>Full screen</button><button data-feedback="menu">Feedback</button></div>
+  <div class="row" id="extras"><button id="full" hidden>Full screen</button><button data-feedback="menu">Feedback</button></div>
 <!--INSTA-->  <p id="by">A game by <!--STUDIO--></p>
   <p class="made bytouch">Made in India <svg viewBox="0 0 30 20" role="img" aria-label="Indian flag"><path fill="#ff9933" d="M0 0h30v7H0z"/><path fill="#fff" d="M0 6.7h30v6.6H0z"/><path fill="#138808" d="M0 13.3h30V20H0z"/><circle cx="15" cy="10" r="2.5" fill="none" stroke="#000080" stroke-width=".7"/><path stroke="#000080" stroke-width=".35" d="M12.5 10h5M15 7.5v5M13.2 8.2l3.6 3.6M16.8 8.2l-3.6 3.6"/></svg> with love</p>
   <p id="build" hidden></p>
@@ -241,7 +241,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="row"><button data-menu>Cancel</button></div></section>
 <div id="credit" hidden>Imagery: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a> (modified Copernicus Sentinel data 2016), CC BY 4.0. Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>. Layouts: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a></div>
 <section id="pause" class="sheet" hidden><h2>Paused</h2><p>Your flight is held where you left it.</p>
-  <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-music>Music on</button><button id="allSound" class="bytouch">Sound on</button></div></section>
+  <div class="row"><button class="main" id="resume">Resume</button><button data-again>Restart</button><button data-menu>Main menu</button><button data-settings aria-expanded="false" aria-controls="settings">Settings</button><button id="allSound" class="bytouch">Sound on</button></div></section>
 <section id="result" class="sheet" hidden><h2 id="rTitle"></h2><p id="rText"></p><dl id="rStats"></dl>
   <div id="jBox" hidden><h3 id="jTitle" role="status"></h3>
     <form id="join" novalidate><div class="two"><label>Name<input id="jName" maxlength="16" autocomplete="nickname" spellcheck="false"></label><label>Country<select id="jCountry"></select></label></div>
@@ -257,9 +257,17 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="list"><p id="bNote" role="status"></p><ol id="ranks" start="4" aria-label="Ranks 4 to 50"></ol></div>
   <div class="foot"><ul id="mine" aria-label="Your rank"></ul><button id="bRemove" hidden>Remove me from the leaderboard</button></div>
 </section>
-<section id="updates" aria-labelledby="uTitle" hidden>
+<section id="updates" class="pop" aria-labelledby="uTitle" hidden>
   <div class="top"><h2 id="uTitle">New updates</h2><button id="uClose" aria-label="Close the updates"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2 2 14"/></svg></button></div>
   <ul id="uList" tabindex="0" aria-labelledby="uTitle"></ul>
+</section>
+<section id="settings" class="pop" aria-labelledby="sTitle" hidden>
+  <div class="top"><h2 id="sTitle">Settings</h2><button id="sClose" aria-label="Close the settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2 2 14"/></svg></button></div>
+  <div class="opt"><div><b>Music</b><button data-music>Music on</button></div><p>Plays in the menu and while paused.</p></div>
+  <div class="opt"><div><label for="level">Difficulty</label><select id="level"></select></div><p id="levelNote"></p></div>
+  <div class="opt"><div><label for="pace">Pace</label><select id="pace"></select></div><p id="paceNote"></p></div>
+  <p id="sHeld" hidden>Difficulty and pace can be changed from the main menu.</p>
+  <div class="opt"><b id="gName">Graphics</b><div class="seg" id="graphics" role="group" aria-labelledby="gName"></div><p id="graphicsNote" role="status"></p><p>You choose the quality for your device. If it gets hot or the game feels slow, pick a lower one.</p></div>
 </section>
 <dialog id="card" aria-label="Share your flight">
   <img id="cardPic" alt=""><div id="cardNote" role="status" hidden></div>
