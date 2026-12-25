@@ -18,10 +18,11 @@ import { Taxi } from './taxi.js';
 import { track, startCounting } from './stats.js';
 import { Feedback } from './feedback.js';
 import { Sky, ROOM, AROUND } from './sky.js';
-import { challenge, dayOf, record, standing } from './daily.js';
+import { challenge, dailyLevel, dayOf, record, standing, KINDS } from './daily.js';
+import { Trial } from './trial.js';
 import { drawCard, cardText, SITE } from './card.js';
 import { load, save, arriving } from './store.js';
-import { Board } from './board.js';
+import { Board, report } from './board.js';
 import { Updates } from './updates.js';
 import { Journey, PHASES } from './journey.js';
 import { Ptu } from './ptu.js';
@@ -137,9 +138,9 @@ function show(id) {
 // Menu choices. Airports are database rows; null means Clearfield.
 const choice = { trip: 'free', slot: 'from', from: index.find('VABB'), to: index.find('VAPO'), type: 'a320', livery: 'indigo', time: 'day', weather: 'changing', pace: 'quick', begin: 'gate', level: load('level', 'medium') };
 if (!(choice.level in LEVELS)) choice.level = 'medium';
-let daily = null;
+let daily = null, trial = null;
 // The daily challenge is the same for everyone.
-const level = () => (daily ? LEVELS.medium : LEVELS[choice.level]);
+const level = () => (daily?.rules ?? LEVELS[choice.level]);
 let loadStart = 0, loadFailures = 0, routeReady = true, afterLoad = null, loadToken = 0;
 
 const place = (r) => (r ? `${r[0]}${r[1] ? ` / ${r[1]}` : ''}` : 'Works offline');
@@ -220,6 +221,7 @@ function applyConditions() {
 
 function cycle(id, set) {
   const names = Object.keys(set);
+  if (trial) return say('The daily challenge has the same time and weather for everyone', 3);
   choice[id] = names[(names.indexOf(choice[id]) + 1) % names.length];
   applyConditions();
   say(set[choice[id]].name, 2);
@@ -245,7 +247,8 @@ function changeType(type) {
 const wind = { side: 1, t: 0, now: new THREE.Vector3(), called: false };
 function setWind(end) {
   const l = level();
-  wind.side = Math.random() < 0.5 ? 1 : -1;
+  wind.side = daily?.wind ? Math.sign(daily.wind) : Math.random() < 0.5 ? 1 : -1;
+  wind.t = 0;
   wind.called = false;
   const w = windOver(end, l, wind.side, TYPES[choice.type]);
   wind.now.set(w.x, 0, w.z);
@@ -431,6 +434,9 @@ function toMenu() {
 function start() {
   // Elevation has now arrived, so heights and approach clearance are final.
   craft.reset(mode === 'approach' ? 'approach' : 'takeoff', runwayEnd, shortFinal());
+  trial = daily?.task ? new Trial(daily, runwayEnd, craft.type) : null;
+  craft.random = Math.random;
+  trial?.place(craft);
   route?.reset();
   pathway.setRoute(level().gates ? route : null);
   bob.reset();
@@ -459,7 +465,8 @@ function start() {
   }
   resume();
   if (taxi) crew.cabin('boarding');
-  else crew.cabin(mode === 'approach' ? 'landing' : 'depart');
+  else crew.cabin(trial?.kind === 'turbulence' ? 'bumps' : mode === 'approach' ? 'landing' : 'depart');
+  if (trial) say('Daily challenge: no hints. Good luck!', 5);
   if (gate && !taxi) say('No taxi route is known here, so you start on the runway', 6);
   if (route?.room < 60) say('Mountains block this path. Climb over them by hand, or restart from another runway', 14);
 }
@@ -509,6 +516,7 @@ function pushBack() {
 }
 
 function toggleAutopilot() {
+  if (trial) return say('No autopilot in the daily challenge', 3);
   if (taxi && taxi.phase !== 'gate') { taxi.auto = !taxi.auto; return say(taxi.auto ? 'Automatic taxi is on' : by('You steer: A and D, thrust with W and S', 'You steer with the stick, thrust with the lever'), 4); }
   if (taxi) return taxi.engines === 'off' ? startEngines() : pushBack();
   if (pilot.on) return releaseAutopilot('Autopilot off. You have control');
@@ -668,17 +676,17 @@ $('share').addEventListener('click', openCard);
 // The daily challenge borrows the menu's choices and gives them back afterwards.
 function startDaily() {
   const c = challenge(dayOf()), runways = [$('rwy').value, $('rwyTo').value];
-  daily = { ...c, before: { ...choice }, runways };
-  Object.assign(choice, { trip: 'free', slot: 'from', from: index.find(c.from), type: c.type, livery: c.livery, time: c.time, weather: c.weather, pace: 'quick' });
+  daily = { ...c, rules: dailyLevel(c), before: { ...choice }, runways };
+  Object.assign(choice, { trip: 'free', slot: 'from', from: index.find(c.from), type: c.type, livery: c.livery, time: c.time, weather: c.weather, pace: c.kind === 'landing' ? 'quick' : 'real', begin: 'runway' });
   fillSlot('from');
   dress();
   applyConditions();
-  prepare('approach');
+  prepare(c.kind === 'takeoff' ? 'takeoff' : 'approach');
 }
 function endDaily() {
   if (!daily) return;
   const { before, runways } = daily;
-  daily = null;
+  daily = trial = null;
   Object.assign(choice, before);
   fillSlot('from'); fillSlot('to');
   $('rwy').value = runways[0]; $('rwyTo').value = runways[1];
@@ -688,14 +696,16 @@ function endDaily() {
 const board = new Board(BOARD, () => challenge(dayOf()), (rank) => {
   if (!trip?.words) return;
   trip.card = cardText({ ...trip.words, rank });
-});
+}, (day) => challenge(day).kind);
 const updates = new Updates(() => board.close());
 $('bOpen').addEventListener('click', () => updates.close(false));
 function showDaily() {
   board.strip();
   const c = challenge(dayOf()), { best, streak } = standing(load('daily', null), c.day);
   $('dName').textContent = c.name;
-  $('dLevel').textContent = c.level;
+  $('dLevel').textContent = KINDS[c.kind];
+  $('dStars').textContent = '★'.repeat(c.stars) + '☆'.repeat(3 - c.stars);
+  $('dStars').setAttribute('aria-label', `${['', 'Easy', 'Medium', 'Hard'][c.stars]}`);
   $('dMore').textContent = [best === null ? `${TYPES[c.type].name}, ${TIMES[c.time].name.toLowerCase()}, ${WEATHER[c.weather].name.toLowerCase()}` : `Your best today: ${best}/100`, streak > 1 ? `${streak} days in a row` : ''].filter(Boolean).join('. ');
   $('dGo').textContent = best === null ? 'Play' : 'Play again';
 }
@@ -707,7 +717,7 @@ function finish() {
   warp = 1;
   const crash = craft.crashed, last = trip.landing ?? craft.landed;
   // The daily challenge is the landing alone, scored the same way for everyone on the leaderboard.
-  const sum = crash ? null : daily && trip.landing ? scoreLanding(trip.landing) : trip.journey.total();
+  const sum = crash ? null : trial ? trial.result : daily && trip.landing ? scoreLanding(trip.landing) : trip.journey.total();
   if (crash) crew.hush();
   if (crash) track('crashed', { reason: crash.split(':')[0] });
   if (crash) {
@@ -715,27 +725,29 @@ function finish() {
     $('rText').textContent = `${crash}.`;
   } else {
     const l = last, all = sum, arrived = route && l.name?.startsWith(`${route.to[0]} `);
-    $('rTitle').textContent = all ? `${all.grade}: ${all.score}/100` : 'Flight finished';
-    $('rText').textContent = route && l.runway && !arrived ? `You landed at ${l.name}, not at ${city(route.to)}.`
+    $('rTitle').textContent = all ? `${all.grade}: ${all.score}/100` : trial ? 'No score this time' : 'Flight finished';
+    $('rText').textContent = trial ? trial.failed ?? (all ? `${daily.name}: done.` : 'The challenge was not finished.') : route && l.runway && !arrived ? `You landed at ${l.name}, not at ${city(route.to)}.`
       : !l.runway ? 'You touched down off the runway.'
       : taxi?.arrival ? `${arrived ? `Welcome to ${city(route.to)}. ` : ''}Parked with the engines off.`
       : 'Down safely.';
   }
   const done = last, land = done?.name ? index.find(done.name.split(' ')[0]) : null;
   // No picture of a crash: the aircraft wear the colours of real airlines.
-  $('share').hidden = !!crash;
+  $('share').hidden = !!crash || (!!trial && !sum);
   if (!crash) trip.photo ??= takePhoto();
   if (!crash) trip.words = {
     score: sum?.score, grade: sum?.grade, daily: !!daily,
-    place: route ? `${city(route.from)} to ${city(route.to)}` : land ? `Landed at ${city(land)}` : '',
+    challenge: trial ? daily.name : '',
+    place: trial ? daily.name : route ? `${city(route.from)} to ${city(route.to)}` : land ? `Landed at ${city(land)}` : '',
     line: `${LIVERIES[choice.livery].name}, ${TYPES[choice.type].name}`,
     extra: trip.storm && trip.journey.bonus ? 'Flew through a thunderstorm' : choice.weather === 'storm' ? 'In a thunderstorm' : done ? `Touchdown ${Math.round(done.sink * FPM)} ft/min` : '',
   };
   if (!crash) trip.card = cardText(trip.words);
   board.reset();
-  if (daily && sum && done?.runway) { const r = record(load('daily', null), daily.day, sum.score); save('daily', r); $('rText').textContent += ` Daily challenge: best today ${r.best}/100${r.streak > 1 ? `, ${r.streak} days in a row` : ''}.`; }
-  const rows = trip.journey.rows().map((r) => [r.name, r.skipped ? 'Skipped' : `${r.score}/100`, r.note]), l = trip.landing ?? craft.landed;
-  if (!crash && l) rows.push(['Touchdown', `${Math.round(l.sink * FPM)} ft/min, ${Math.round(l.speed * KT)} kt`, '']);
+  const counts = daily && sum && (trial || done?.runway);
+  if (counts) { const r = record(load('daily', null), daily.day, sum.score); save('daily', r); $('rText').textContent += ` Daily challenge: best today ${r.best}/100${r.streak > 1 ? `, ${r.streak} days in a row` : ''}.`; }
+  const rows = trial ? sum?.rows.slice() ?? [] : trip.journey.rows().map((r) => [r.name, r.skipped ? 'Skipped' : `${r.score}/100`, r.note]), l = trip.landing ?? craft.landed;
+  if (!crash && l && !trial) rows.push(['Touchdown', `${Math.round(l.sink * FPM)} ft/min, ${Math.round(l.speed * KT)} kt`, '']);
   if (!daily) rows.push(['Difficulty', level().name, '']);
   if (!crash && trip.storm) rows.push(['Thunderstorm', trip.storm.value, trip.storm.note]);
   $('rStats').replaceChildren(...rows.flatMap(([k, v, note]) => {
@@ -745,7 +757,7 @@ function finish() {
     return [dt, dd];
   }));
   show('result');
-  if (daily && sum && done?.runway) board.landed(done, sum.score, daily.day);
+  if (counts) board.landed(trial ? { task: sum.r, detail: sum.detail, score: sum.score, day: daily.day } : { landing: report(done), detail: Math.round(done.sink * FPM), score: sum.score, day: daily.day });
 }
 
 const actions = {
@@ -895,10 +907,12 @@ $('view').addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // Tells the player how a phase went.
-const report = (r, more = '') => say(`${r.name}: ${r.score}/100${r.note ? `, ${r.note}` : ''}${more}`, 6);
+const announceScore = (r, more = '') => say(`${r.name}: ${r.score}/100${r.note ? `, ${r.note}` : ''}${more}`, 6);
 
 // Feeds the score with what the player is doing now.
 function judge(dt) {
+  // A challenge keeps its own score.
+  if (trial) return;
   const { journey: j } = trip, a = craft;
   if (taxi) {
     if (taxi.phase !== 'taxi') return;
@@ -909,7 +923,7 @@ function judge(dt) {
   if (a.onGround && !a.hasFlown && a.throttle > 0.3) j.begin('takeoff');
   if (j.phase === 'takeoff') {
     j.takeoff(dt, a, a.onGround ? (a.pos.x - runwayEnd.x) * -runwayEnd.dz + (a.pos.z - runwayEnd.z) * runwayEnd.dx : 0);
-    if (a.agl * FT > 1000) report(j.end());
+    if (a.agl * FT > 1000) announceScore(j.end());
   } else if (!a.onGround && a.hasFlown) {
     if (trip.takeoff || a.agl * FT > 2500) j.begin('flight');
     // Leaving the route for a storm is fine, until the aircraft is back on it.
@@ -922,13 +936,14 @@ function judge(dt) {
 
 // Down to taxi speed after landing: score it, then show the way to a parking stand.
 function vacate() {
+  if (trial && trial.kind !== 'landing') return;
   if (trip.asked || !craft.onGround || !craft.touchdown || !craft.hasFlown || (craft.speed > 15.5 && !craft.landed)) return;
   const { x, z } = craft.pos, rw = craft.env.runwayAt(x, z), j = trip.journey;
   if (!trip.landing) {
     trip.landing = { ...craft.touchdown, stoppedOnRunway: !!rw };
     trip.until = time + 15;
     if (j.phase) j.end();
-    report(j.landing(trip.landing));
+    if (trial) trial.landed(trip.landing); else announceScore(j.landing(trip.landing));
     // Only safe landings on a runway count.
     if (trip.landing.runway) { track('landing'); save('landings', load('landings', 0) + 1); }
   }
@@ -996,9 +1011,9 @@ function announce() {
     }
   }
   if (!a.onGround && a.hasFlown && a.vel.y < -0.5 && feet < 600 && (nav?.at ? nav.at.toGo < 4000 : true)) {
-    for (const h of [500, 100, 50, 40, 30, 20, 10]) if (was > h && feet <= h) { call(h === 20 && a.throttle > 0.12 ? 'Retard' : `${h}`); break; }
+    for (const h of [500, 100, 50, 40, 30, 20, 10]) if (was > h && feet <= h) { call(h === 20 && a.throttle > 0.12 && !trial ? 'Retard' : `${h}`); break; }
   }
-  if (level().wind && !wind.called && !a.onGround && a.hasFlown && (nav?.at ? nav.at.toGo : a.approachGuide()?.dist ?? Infinity) < 7500) {
+  if (level().wind && !(trial && trial.kind !== 'landing') && !wind.called && !a.onGround && a.hasFlown && (nav?.at ? nav.at.toGo : a.approachGuide()?.dist ?? Infinity) < 7500) {
     wind.called = true;
     const name = LIVERIES[choice.livery].name;
     crew.tower(`${name} 627, cleared to land.${windText()}`, `${name} 6 2 7, cleared to land.${windText()}`);
@@ -1060,7 +1075,7 @@ function ground(dt) {
     craft.throttle = 0.05;
     keys.delete('KeyW');
     touch.drop();
-    if (r) report(r, by('. Lined up: hold W for full throttle', '. Lined up: lever up for take-off')); else say(by('Lined up. Hold W for full throttle', 'Lined up. Push the lever to the top'), 4);
+    if (r) announceScore(r, by('. Lined up: hold W for full throttle', '. Lined up: lever up for take-off')); else say(by('Lined up. Hold W for full throttle', 'Lined up. Push the lever to the top'), 4);
     return false;
   }
   return taxi.phase !== 'taxi';
@@ -1209,6 +1224,8 @@ function hint() {
   if (nav?.at && !a.onGround && a.agl < 170 && nav.at.s > 14000 && nav.at.toGo > 14000) return ['TERRAIN: climb now', true];
   if (time < notice.until) return [notice.text, false];
   if (taxi) return [taxiHint(), false];
+  // The daily challenge is flown without advice. Warnings, and how to brake after touchdown, stay.
+  if (trial && !(a.onGround && a.hasFlown)) return ['', false];
   if (a.onGround && a.hasFlown) return [a.speed > 15.5 ? by('Hold Space to brake, hold S for reverse thrust', a.throttle > 0 ? 'Lever to the bottom, then hold Brake' : 'Hold Brake') : trip.landing && !trip.asked ? by('Stop with Space. Waiting for a parking stand', 'Hold Brake. Waiting for a parking stand') : by('Stop with Space', 'Hold Brake to stop'), false];
   if (a.onGround) {
     if (a.throttle < 0.8 && kt < 60) return [by('Hold W for full throttle', 'Push the lever to the top'), false];
@@ -1287,6 +1304,9 @@ function navPanel() {
   const at = nav?.at;
   $('nav').classList.toggle('trip', !!at);
   $('navTitle').textContent = route ? `${city(route.from)} to ${city(route.to)}` : 'Free flight';
+  $('navGoal').hidden = !trial;
+  $('nav').classList.toggle('challenge', !!trial);
+  if (trial) $('navGoal').textContent = `${trial.goal}.${windText()}`;
   if (at) {
     $('navGo').textContent = `${(at.toGo / 1852).toFixed(at.toGo < 37000 ? 1 : 0)} NM, ${craft.onGround ? 'on the ground' : duration(at.toGo / Math.max(80, craft.speed) / rate)}`;
     const turn = route.nextTurn(at.s), down = route.descent - at.s;
@@ -1300,6 +1320,8 @@ function navPanel() {
   const key = (k) => by(` (${k})`, '');
   const { journey: j } = trip, last = j.rows().filter((r) => !r.skipped).at(-1);
   $('navScore').textContent = j.phase ? `${PHASES[j.phase].name}: ${j.now}/100` : last ? `${last.name}: ${last.score}/100` : '';
+  if (trial) $('navTitle').textContent = `Daily challenge: ${KINDS[daily.kind].toLowerCase()}`;
+  if (trial) $('navScore').textContent = trial.now(craft);
   $('navScore').hidden = !$('navScore').textContent;
   $('navAp').textContent = pilot.on ? `Autopilot on${key('Z')}` : `Autopilot${key('Z')}`;
   $('navAp').setAttribute('aria-pressed', pilot.on);
@@ -1366,13 +1388,14 @@ function tick(dt) {
     skyStep(held ? 0 : dt * rate);
     // Looking for a free path costs a little time, so only once a second.
     if (time > (trip.look ?? 0)) { trip.look = time + 1; trip.canAround = !!wayAround(); }
-    while (acc >= STEP && !craft.crashed && !craft.landed) {
+    while (acc >= STEP && !craft.crashed && !craft.landed && !trial?.done) {
       if (pilot.on && steps++ % 4 === 0) {
         const { at } = pilot.fly(craft, route, STEP * 4);
         // Hand over with the runway ahead, about 600 ft up.
         if (at && at.toGo < 3400) releaseAutopilot('You have control. Land straight ahead');
       }
       craft.step(STEP);
+      trial?.step(STEP, craft);
       acc -= STEP;
     }
     followOrigin();
@@ -1387,7 +1410,14 @@ function tick(dt) {
       sound.thump(craft.contact.sink);
       craft.contact = null;
     }
-    if (craft.crashed || craft.landed) { if (craft.crashed) { shake = 3; sound.thump(6); } finish(); }
+    if (trial?.called && !trip.called.around) {
+      trip.called.around = true;
+      const name = LIVERIES[choice.livery].name;
+      crew.hush();
+      say('GO AROUND! The runway is not clear', 6);
+      crew.tower(`${name} 627, go around! The runway is not clear.`, `${name} 6 2 7, go around! Go around!`);
+    }
+    if (craft.crashed || craft.landed || trial?.done) { if (craft.crashed) { shake = 3; sound.thump(6); } finish(); }
   }
   if (state === 'fly' || state === 'result') traffic(dt * (state === 'fly' ? rate : 1));
   plane.position.copy(craft.pos);
@@ -1447,4 +1477,4 @@ requestAnimationFrame(frame);
 startCounting(BOARD);
 // Used by automated play tests.
 // For tests and debugging; left out of the web version.
-if (DEV) window.__sim = { sky, touch, get quality() { return quality; }, bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };
+if (DEV) window.__sim = { get trial() { return trial; }, startDaily, showDaily, toMenu, sky, touch, get quality() { return quality; }, bob, ptu, get taxi() { return taxi; }, get trip() { return trip; }, crew, sound, look, scene, camera, keys, actions, home, prepare, set cam(v) { cam = v; snap = true; }, get cam() { return cam; }, setPlane, orbit, craft, world, pick, index, renderer, tick, choice, pilot, refreshMenu, plan: (a, i, b) => new Route(index.find(a), i, index.find(b), null, fetchElevation), get route() { return route; }, get nav() { return nav; }, get warp() { return warp; }, get rate() { return rate; }, applyConditions, get state() { return state; } };

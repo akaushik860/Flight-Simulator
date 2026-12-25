@@ -62,6 +62,8 @@ button[aria-pressed=true] { background: #3a5564; } .seg button[aria-pressed=true
 #liveryChip { width: 34px; height: 24px; border-radius: 4px; border: 1px solid #546772; } .kit > label[for] { width: 58px; }
 #nav { position: absolute; left: 14px; top: 14px; width: 292px; padding: 11px 14px; background: var(--panel); border-radius: 6px; font-size: 14px; }
 #nav dl { display: none; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; } #nav.trip dl { display: grid; } #nav dt { color: var(--dim); } #nav dd { margin: 0; font-weight: 600; }
+#navGoal { margin: 6px 0 0; line-height: 1.4; } @media (max-width: 900px) { #hud:has(#nav.challenge) #hint { top: 190px !important; } .touch:not(.tall) #hud:has(#nav.challenge) #hint { top: var(--t) !important; } .touch.tall #hud:has(#nav.challenge) #hint { top: calc(var(--t) + 126px) !important; } }
+#nav.challenge .row, #hud:has(~ #result:not([hidden])) #nav.challenge { display: none; } .touch #navGoal { margin-top: 2px; line-height: 1.3; } #dStars { letter-spacing: 1px; }
 #navScore { margin-top: 6px; color: var(--go); font-weight: 600; } #rStats small { display: block; font-size: 12.5px; }
 #made { position: fixed; right: 10px; top: 94px; font-size: 12px; color: #fff; opacity: .72; text-shadow: 0 0 3px #000, 0 1px 2px #000; pointer-events: none; }
 #made svg, .made svg { width: 17px; height: 11.3px; margin: 0 1px; vertical-align: -1px; border-radius: 1px; } .touch .made.bytouch { display: block; margin: 12px 0 0; font-size: 12.5px; color: var(--dim); }
@@ -170,7 +172,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 <div id="hud" hidden>
   <div id="nav"><b id="navTitle"></b>
     <dl><dt>To go</dt><dd id="navGo"></dd><dt>Next</dt><dd id="navNext"></dd><dt>Path</dt><dd id="navAim"></dd></dl>
-    <div id="navScore" hidden></div>
+    <p id="navGoal" hidden></p><div id="navScore" hidden></div>
     <div class="row"><button id="navAp"></button><button id="navWarp"></button><button id="navSkip">Skip to descent</button><button id="navAround" hidden></button></div></div>
   <div id="hint" role="status"></div>
   <div id="caption" aria-live="polite" hidden><b></b><span></span></div>
@@ -200,7 +202,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 <section id="menu" class="sheet">
   <div class="head"><h1>Clearfield Flight</h1><!--HOME--></div>
   <button id="uOpen" aria-expanded="false" aria-controls="updates"><i id="uDot" hidden></i><b>New updates</b><span>See what’s new</span></button>
-  <div id="daily"><div><small>Daily challenge: <span id="dLevel"></span></small><strong id="dName"></strong><span id="dMore"></span></div><button id="dGo">Play</button></div>
+  <div id="daily"><div><small>Daily challenge: <span id="dLevel"></span> <span id="dStars" role="img"></span></small><strong id="dName"></strong><span id="dMore"></span></div><button id="dGo">Play</button></div>
   <button id="bOpen" aria-expanded="false" aria-controls="board" hidden><svg viewBox="0 0 26 18" aria-hidden="true"><path d="M2 16 1 4l6.5 5L13 1l5.5 8L25 4l-1 12z"/></svg><span id="bLead">Daily leaderboard</span><b>Leaderboard</b></button>
   <div class="seg" role="group" aria-label="Flight type"><button data-trip="free">Free flight</button><button data-trip="route">Airport to airport</button></div>
   <div class="stop"><button class="slot" id="from"><small>From</small><strong></strong><span></span></button><select id="rwy" aria-label="Departure runway"></select></div>

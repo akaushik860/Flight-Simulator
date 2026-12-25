@@ -37,6 +37,13 @@ export function steady(type, density, v, flaps = 3) {
   return { alpha: (cl - 0.25 - flapLift) / 5.2, thrust: clamp(((drag - weight * Math.sin(3 * DEG)) / most - 0.03) / 0.97, 0, 1) };
 }
 
+// The same for level flight with everything tucked in.
+export function cruise(type, density, v) {
+  const q = 0.5 * 1.225 * density * v * v * type.wing, cl = type.mass * G / q;
+  const drag = q * (0.022 + 0.04 * cl * cl + (type.fixedGear ? 0.012 : 0)), most = type.thrust * density ** 0.7 * grip(type, v);
+  return { alpha: (cl - 0.25) / 5.2, thrust: clamp((drag / most - 0.03) / 0.97, 0, 1) };
+}
+
 export class Aircraft {
   constructor(env = clearfield, type = TYPES.a320) {
     this.env = env;
@@ -47,6 +54,8 @@ export class Aircraft {
     this.bumps = 0;
     // Thunderstorm gusts, 0 to 1: sudden drops and pushes on a wing.
     this.gusts = 0;
+    // Where gusts take their chance from; the daily challenge gives everyone the same ones.
+    this.random = Math.random;
     // Moving air in m/s, and how forgiving the aircraft is; see levels.js.
     this.wind = new Vector3();
     this.skill = { help: 1, sink: 7.5, bank: 12 };
@@ -239,8 +248,8 @@ export class Aircraft {
       this.quat.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), p.roll * k));
     } else if ((p.wait -= dt) <= 0) {
       // None on the way down to a runway: landing in a storm is hard enough.
-      const size = this.gusts * (this.agl < 600 ? 0 : 1), any = () => 0.5 + Math.random() * 0.5;
-      Object.assign(p, { left: 0.6, wait: 1.5 + Math.random() * 4, lift: (Math.random() < 0.7 ? -5 : 4) * any() * size, roll: (Math.random() < 0.5 ? -13 : 13) * DEG * any() * size, fresh: size });
+      const size = this.gusts * (this.agl < 600 ? 0 : 1), any = () => 0.5 + this.random() * 0.5;
+      Object.assign(p, { left: 0.6, wait: 1.5 + this.random() * 4, lift: (this.random() < 0.7 ? -5 : 4) * any() * size, roll: (this.random() < 0.5 ? -13 : 13) * DEG * any() * size, fresh: size });
     }
   }
 

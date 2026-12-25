@@ -6,3 +6,4 @@ node_modules/
 /flight-sim.html
 /*.zip
 .claude/
+server/upload.js

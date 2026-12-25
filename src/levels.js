@@ -1,5 +1,5 @@
-// Difficulty. Medium is how the game flew before levels existed, and the daily challenge always uses it,
-// so its leaderboard stays fair.
+// Difficulty. Medium is how the game flew before levels existed, and the daily challenge starts from it
+// (dailyLevel in daily.js), the same for everyone, so its leaderboard stays fair.
 // `help` scales the assistance in the flare; `sink` (m/s) and `bank` (degrees) are the hardest touchdown
 // that survives; `air` scales bumps and `base` adds rough air in any weather; `gusts` scales storm gusts;
 // `wind` is the crosswind in knots and `veer` how much it comes and goes; `tips` and `gates` are the

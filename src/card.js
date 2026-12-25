@@ -3,14 +3,14 @@ export const SITE = 'tinygamepad.com/clearfield-flight';
 const W = 1080, H = 1350, PHOTO = 850, FONT = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
 
 // Words on the card, and the message sent with it.
-export function cardText({ score, grade, place, line, extra, daily, rank }) {
+export function cardText({ score, grade, place, line, extra, daily, rank, challenge }) {
   return {
     title: grade ?? 'Safe landing',
     score: score === null || score === undefined ? '' : `${score}`,
     place, line, extra,
     badge: !daily ? '' : rank <= 3 ? `${['1st', '2nd', '3rd'][rank - 1]} in the world today` : 'Daily challenge',
     metal: rank <= 3 ? ['#ffd23c', '#cfd8de', '#e39a5f'][rank - 1] : '',
-    message: `I ${score ? `scored ${score}/100` : 'landed safely'}${place ? ` ${place.startsWith('Landed') ? place.replace('Landed', 'landing') : `flying ${place}`}` : ''} in Clearfield Flight. Can you beat me?`,
+    message: challenge ? `I scored ${score}/100 in today’s Clearfield Flight challenge: ${challenge}. Can you beat me?` : `I ${score ? `scored ${score}/100` : 'landed safely'}${place ? ` ${place.startsWith('Landed') ? place.replace('Landed', 'landing') : `flying ${place}`}` : ''} in Clearfield Flight. Can you beat me?`,
   };
 }
 

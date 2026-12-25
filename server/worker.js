@@ -1,7 +1,11 @@
 // The daily challenge leaderboard: a Cloudflare Worker with a D1 database bound as DB.
-// It keeps a nickname, a country and the best landing of each day, and nothing that says who someone is.
+// Cloudflare takes one file: `npm run build` joins this one and what it imports into server/upload.js.
+// It keeps a nickname, a country and the best score of each day, and nothing that says who someone is.
 // It also adds up how much the game is played, for the private page at /stats/ on our site. Those are totals
 // only: no ID, address or country goes with them.
+import { challenge } from '../src/daily.js';
+import { scoreTask } from '../src/scoring.js';
+
 const ORIGINS = ['https://clearfield-flight.netlify.app', 'https://tinygamepad.com', 'https://www.tinygamepad.com', 'http://localhost:8124'];
 const TOP = 50, KEEP_DAYS = 30, FPM = 196.85;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -17,7 +21,7 @@ export function scoreOf(l) {
   return Math.round(clamp(score, 0, 100));
 }
 
-// Only landings the game's physics allows.
+// Only landings the game's physics allows. For days before the challenges of src/scoring.js.
 export function possible(l) {
   const within = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
   return !!l && within(l.sink, 0.02, 7.5) && within(l.fromAim, 0, 5000) && within(l.x, -60, 60) && within(l.speed, 35, 120) && typeof l.stopped === 'boolean';
@@ -25,6 +29,15 @@ export function possible(l) {
 
 // Order on the board, lowest first: score, then softer touchdown, then nearer the aiming point.
 export const placeOf = (score, l) => (100 - score) * 1e7 + Math.min(9999, Math.round(l.sink * FPM)) * 1e3 + Math.min(999, Math.round(l.fromAim));
+
+// Score, order and main figure of what a player sent for a day, or null when it cannot be true.
+function judge(day, b) {
+  const c = challenge(day);
+  if (c.task) return scoreTask(c.kind, b.task);
+  if (!possible(b.landing)) return null;
+  const score = scoreOf(b.landing);
+  return { score, place: placeOf(score, b.landing), detail: Math.round(b.landing.sink * FPM) };
+}
 
 const BLOCKED = ['fuck', 'fuk', 'bullshit', 'bitch', 'cunt', 'nigg', 'fagg', 'porno', 'pornh', 'pornst', 'pussy', 'penis', 'vagina', 'whore', 'slut', 'hitler', 'kkk', 'terrorist', 'asshole', 'bastard', 'dickhead', 'cocksuck',
   'chutiy', 'chutia', 'madarch', 'behench', 'bhench', 'bhosd', 'bhosad', 'gaand', 'harami', 'kutiya', 'bhadw', 'jhant',
@@ -197,9 +210,11 @@ export async function handle(request, env, now = Date.now()) {
   const name = cleanName(b.name);
   if (!name) return reply({ error: 'name' }, 422);
   if (!/^[A-Z]{2}$/.test(b.country ?? '')) return reply({ error: 'country' }, 422);
-  if (!possible(b.landing)) return reply({ error: 'landing' }, 422);
-  const score = scoreOf(b.landing), place = placeOf(score, b.landing), sink = Math.round(b.landing.sink * FPM);
-  // Keeps the better landing; the name and country always follow the latest choice.
+  const flown = judge(day, b);
+  if (!flown) return reply({ error: 'landing' }, 422);
+  // The column `sink` holds the main figure of the day's kind of challenge.
+  const { score, place, detail: sink } = flown;
+  // Keeps the better flight; the name and country always follow the latest choice.
   await db.prepare(`INSERT INTO scores (day, player, name, country, score, sink, place, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (day, player) DO UPDATE SET name = excluded.name, country = excluded.country, score = CASE WHEN excluded.place < place THEN excluded.score ELSE score END, sink = CASE WHEN excluded.place < place THEN excluded.sink ELSE sink END, at = CASE WHEN excluded.place < place THEN excluded.at ELSE at END, place = MIN(excluded.place, place)`).bind(day, player, name, b.country, score, sink, place, now).run();
   kept.clear();
   // Old days are cleared now and then, along with a new score.

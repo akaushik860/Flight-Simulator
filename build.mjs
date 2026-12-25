@@ -36,6 +36,9 @@ const source = await readFile('src/index.html', 'utf8'), page = fill(source, `<a
 // The old address sends its visitors to the new one, with the scores saved in their browser.
 const forward = `<script>if (location.hostname === '${oldHost}') { var o = {}; try { ['daily', 'landings', 'board'].forEach(function (k) { o[k] = JSON.parse(localStorage.getItem('clearfield-' + k)); }); } catch (e) {} location.replace('${home}/clearfield-flight/#from=' + encodeURIComponent(JSON.stringify(o))); }</script>\n`;
 
+// The leaderboard server in one file, to paste into Cloudflare.
+await writeFile('server/upload.js', (await build({ entryPoints: ['server/worker.js'], bundle: true, write: false, format: 'esm', charset: 'utf8' })).outputFiles[0].text);
+
 const js = (await bundle({ entryPoints: ['src/main.js'], format: 'iife', define: { DEV: 'true', BOARD: board } })).replaceAll('</script', '<\\/script');
 await writeFile('flight-sim.html', page.replace('/*BUNDLE*/', () => js).replace('<!--WEB-->\n', ''));
 

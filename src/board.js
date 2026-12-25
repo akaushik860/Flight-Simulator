@@ -1,8 +1,8 @@
 // The daily challenge leaderboard: the strip in the menu, the panel, and the form after a landing.
 // The server (server/worker.js) works out the score again; this file only shows and sends.
 import { load, save } from './store.js';
-import { FPM } from './physics.js';
 import { track } from './stats.js';
+import { detailText } from './scoring.js';
 
 const CODES = 'AF AX AL DZ AS AD AO AI AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR BN BG BF BI KH CM CA CV KY CF TD CL CN CO KM CG CD CK CR CI HR CU CW CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FK FO FJ FI FR GF PF GA GM GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HN HK HU IS IN ID IR IQ IE IM IL IT JM JP JE JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU MX FM MD MC MN ME MS MA MZ MM NA NR NP NL NC NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT PR QA RE RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TC TV UG UA AE GB US UY UZ VU VA VE VN VI YE ZM ZW'.split(' ');
 const names = (() => { try { return new Intl.DisplayNames('en', { type: 'region' }); } catch { return null; } })();
@@ -19,8 +19,8 @@ export const untilWeek = (ms = Date.now()) => { const day = Math.floor(ms / 864e
 // What the server needs to know about a touchdown.
 export const report = (l) => ({ sink: Math.max(0.02, l.sink), fromAim: l.fromAim, x: l.x, speed: l.speed, stopped: !!l.stoppedOnRunway });
 // The rank a landing would take, or null when that is below the names shown.
-export function wouldRank(top, score, sink) {
-  const feet = Math.round(sink * FPM), better = top.filter((t) => t.score > score || (t.score === score && t.sink < feet)).length;
+export function wouldRank(top, score, feet) {
+  const better = top.filter((t) => t.score > score || (t.score === score && t.sink < feet)).length;
   return better < 50 ? better + 1 : null;
 }
 export const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -31,7 +31,8 @@ const TABS = [['bToday', 'today'], ['bYesterday', 'yesterday'], ['bWeek', 'week'
 
 export class Board {
   // `today()` is the day's challenge; `ranked(rank)` hears about the player's place.
-  constructor(url, today, ranked) {
+  constructor(url, today, ranked, kindOf = () => 'landing') {
+    this.kindOf = kindOf;
     const $ = this.$ = (id) => document.getElementById(id);
     this.url = url; this.today = today; this.ranked = ranked;
     this.view = 'today';
@@ -70,7 +71,7 @@ export class Board {
     if (r.here) this.here = r.here;
     if (r.ok && !r.top.length) { r = await this.#ask('/board?day=yesterday'); word = ['Yesterday: ']; }
     const [first] = r.top ?? [];
-    $text(this.$('bLead'), ...(first ? [el('span', '', ...word), el('strong', '', first.name), el('span', '', `, ${first.score}`)] : ['Who lands best today?']));
+    $text(this.$('bLead'), ...(first ? [el('span', '', ...word), el('strong', '', first.name), el('span', '', `, ${first.score}`)] : ['Who flies best today?']));
   }
 
   open(from) {
@@ -113,9 +114,9 @@ export class Board {
 
   show(top, me) {
     const { $, view } = this;
-    const feet = (t) => (view === 'week' ? `${t.days} ${t.days === 1 ? 'day' : 'days'}` : `${t.sink} ft/min`);
+    const day = this.today().day - (view === 'yesterday' ? 1 : 0), feet = (t) => (view === 'week' ? `${t.days} ${t.days === 1 ? 'day' : 'days'}` : detailText(this.kindOf(day), t.sink));
     const mark = (t) => { const f = el('span', 'flag', flag(t.country)); f.title = countryName(t.country); return f; };
-    $('bNote').textContent = !top ? 'The leaderboard cannot be reached. Check your connection and open it again.' : top.length ? '' : view === 'yesterday' ? 'Nobody joined yesterday.' : view === 'week' ? 'Nobody has landed yet this week. Be the first!' : 'Nobody has landed yet today. Be the first!';
+    $('bNote').textContent = !top ? 'The leaderboard cannot be reached. Check your connection and open it again.' : top.length ? '' : view === 'yesterday' ? 'Nobody joined yesterday.' : view === 'week' ? 'Nobody has a score yet this week. Be the first!' : 'Nobody has a score yet today. Be the first!';
     $('podium').replaceChildren(...(top ?? []).slice(0, 3).map((t, i) => el('li', `p${i + 1}`,
       el('strong', '', t.name), el('span', 'where', mark(t), el('span', '', countryName(t.country))),
       el('div', '', el('b', '', `${t.score}`), el('small', '', `${nth(i + 1)}, ${feet(t)}`)))));
@@ -124,24 +125,25 @@ export class Board {
     $('mine').replaceChildren(...(me ? [row(me.rank, me, `You (${me.name})`, 'me')] : []));
   }
 
-  // After a daily challenge landing. Without arguments: draws the same landing again.
-  async landed(l, score, day) {
+  // After a daily challenge. Without arguments: draws the same result again.
+  // `done` holds what to send, `landing` or `task`, with `score`, `detail` and `day`.
+  async landed(done) {
     if (!this.url) return;
-    if (l) this.last = { l, score, day };
+    if (done) this.last = done;
     const { $ } = this, p = this.player, no = !p && load('board', null)?.no;
     $('jBox').hidden = false;
     $('join').hidden = !!p || no;
     $('jAsk').hidden = !no;
     $('jNote').hidden = true;
     $('jTitle').textContent = p ? 'Sending your score…' : 'Daily leaderboard';
-    if (l && innerWidth >= 960 && !document.body.classList.contains('touch')) this.open();
+    if (done && innerWidth >= 960 && !document.body.classList.contains('touch')) this.open();
     if (p) return this.send(p);
     const { last } = this, r = await this.#ask('/board');
     if (last !== this.last || this.player) return;
     if (r.here) this.here = r.here;
     if (this.here && !$('jCountry').value) $('jCountry').value = this.here;
-    const rank = r.ok ? wouldRank(r.top, last.score, last.l.sink) : null;
-    if (rank) $('jTitle').textContent = `Your landing is ${nth(rank)} in the world today`;
+    const rank = r.ok ? wouldRank(r.top, last.score, last.detail) : null;
+    if (rank) $('jTitle').textContent = `You would be ${nth(rank)} in the world today`;
   }
 
   join() {
@@ -158,12 +160,12 @@ export class Board {
     const { $, last } = this, go = $('jGo');
     if (go.disabled) return;
     go.disabled = true;
-    const r = await this.#ask('/score', { ...p, day: last.day, landing: report(last.l) });
+    const r = await this.#ask('/score', { ...p, day: last.day, landing: last.landing, task: last.task });
     go.disabled = false;
     if (last !== this.last) { if (r.ok) save('board', p); return; }
     if (!r.ok) {
-      if (this.player) $('jTitle').textContent = r.error === 'day over' ? 'This challenge has ended, so the score was not added' : 'Your score could not be sent. Your next landing will try again';
-      else this.#fail({ name: 'Choose another name: 2 to 16 letters or numbers, and nothing rude.', 'day over': 'This challenge has ended. Fly the new one to join.', landing: 'This landing cannot be added.', country: 'Choose your country.', 'slow down': 'Too many tries. Wait a minute, then try again.' }[r.error] ?? 'The leaderboard cannot be reached. Check your connection and try again.');
+      if (this.player) $('jTitle').textContent = r.error === 'day over' ? 'This challenge has ended, so the score was not added' : 'Your score could not be sent. Your next try will send it again';
+      else this.#fail({ name: 'Choose another name: 2 to 16 letters or numbers, and nothing rude.', 'day over': 'This challenge has ended. Fly the new one to join.', landing: 'This score cannot be added.', country: 'Choose your country.', 'slow down': 'Too many tries. Wait a minute, then try again.' }[r.error] ?? 'The leaderboard cannot be reached. Check your connection and try again.');
       return;
     }
     save('board', p);

@@ -23,7 +23,7 @@ test('what is sent passes the server’s check, even for the softest touch', () 
 
 test('the rank a landing would take', () => {
   const top = [{ score: 98, sink: 72 }, { score: 97, sink: 88 }, { score: 97, sink: 120 }];
-  assert.equal(wouldRank([], 10, 5), 1); assert.equal(wouldRank(top, 97, 0.5), 3); assert.equal(wouldRank(top, 100, 1), 1);
+  assert.equal(wouldRank([], 10, 5), 1); assert.equal(wouldRank(top, 97, 98), 3); assert.equal(wouldRank(top, 100, 1), 1);
   assert.equal(wouldRank(Array(50).fill(top[0]), 50, 1), null);
 });
 

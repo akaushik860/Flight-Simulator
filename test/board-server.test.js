@@ -4,6 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { handle, scoreOf, cleanName, possible, mondayOf } from '../server/worker.js';
 import { scoreLanding } from '../src/physics.js';
+import { challenge, START, CHALLENGES } from '../src/daily.js';
+import { PARTS, scoreTask } from '../src/scoring.js';
 
 // Cloudflare's database, played by the SQLite inside Node.
 function fake() {
@@ -130,4 +132,23 @@ test('slows down a flood from one address', async () => {
   const env = fake(), codes = [];
   for (let n = 0; n < 45; n++) codes.push((await send(env, n, {}, {}, { from: '9.9.9.9' })).status);
   assert.ok(codes[39] === 200 && codes[44] === 429);
+});
+
+test('new challenges: each day takes only its own figures, and the server works out the score', async () => {
+  const env = fake(), send = (d, n, o) => post(env, '/score', { id: id(n), day: d, name: `Player ${n}`, country: 'IN', ...o }, { now: d * 864e5 + 6e7 });
+  for (let d = START; d < START + CHALLENGES; d++) {
+    const { kind } = challenge(d), task = Object.fromEntries(PARTS[kind].map((p) => [p.key, 0]));
+    // An old copy of the game still sends a plain landing.
+    assert.equal((await send(d, 1, { landing: land() })).status, 422, kind);
+    assert.equal((await send(d, 1, { task: { ...task, [PARTS[kind][0].key]: -1 } })).status, 422);
+    assert.equal((await send(d, 1, { task: {} })).status, 422);
+    assert.equal((await send(d, 1, { task, score: 5 })).me.score, 100);
+    const worse = { ...task, [PARTS[kind][0].key]: 1 }, r = await send(d, 2, { task: { ...task, [PARTS[kind][0].key]: PARTS[kind][0].most } });
+    assert.deepEqual(r.top.map((t) => t.name), ['Player 1', 'Player 2']);
+    assert.ok(r.me.score < 100);
+    assert.equal((await send(d, 2, { task: worse })).me.score, scoreTask(kind, worse).score);
+  }
+  // The days before take landings, as they always did.
+  assert.equal((await send(START - 1, 1, { task: {}, landing: land() })).status, 200);
+  assert.equal((await send(START - 1, 1, { task: { sink: 0, aim: 0, off: 0, away: 0 } })).status, 422);
 });

@@ -1,4 +1,5 @@
--- One row for each player and day: the player's best landing of that day's challenge.
+-- One row for each player and day: the player's best try at that day's challenge.
+-- `sink` is the main figure of its kind: ft/min, or the ft or m of src/scoring.js. `place` sorts, lowest first.
 CREATE TABLE IF NOT EXISTS scores (
   day INTEGER NOT NULL,
   player TEXT NOT NULL,
