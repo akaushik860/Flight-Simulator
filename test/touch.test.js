@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leverAt, stickAt, towards } from '../src/touch.js';
+import { leverAt, stickAt, swapped, towards } from '../src/touch.js';
 
 test('stick has a dead centre, full travel at the edge and keeps its direction', () => {
   assert.deepEqual([stickAt(0, 0, 50).x, stickAt(3, 3, 50).y], [0, 0]);
@@ -26,4 +26,12 @@ test('thrust settles where the lever is put, without hunting', () => {
   assert.equal(towards(t, 0.6), 0);
   for (let i = 0; i < 60; i++) t = Math.max(0, Math.min(1, t + towards(t, 0) * 1.2 / 60));
   assert.equal(t, 0);
+});
+
+test('hints turn round with inverted controls, and only the words about the nose', () => {
+  assert.equal(swapped('Raise the nose: tap ↓'), 'Raise the nose: tap ↑');
+  assert.equal(swapped('Pull up gently: stick down a little, lever to 0%'), 'Pull up gently: stick up a little, lever to 0%');
+  assert.equal(swapped('Floating up: stick up a little'), 'Floating up: stick down a little');
+  assert.equal(swapped('Lever up to roll, stick to steer, or tap Auto taxi'), 'Lever up to roll, stick to steer, or tap Auto taxi');
+  assert.equal(swapped('You steer: A and D, thrust with W and S'), 'You steer: A and D, thrust with W and S');
 });

@@ -241,11 +241,11 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="row notrip"><button class="main" data-start="takeoff">Take off</button><button data-start="approach">Practise landing</button><button class="toSet" data-settings aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 3h9m5 0h4M1 8h2m5 0h11M1 13h8m5 0h5"/><circle cx="12.5" cy="3" r="2"/><circle cx="5.5" cy="8" r="2"/><circle cx="11.5" cy="13" r="2"/></svg><span>Settings</span></button></div>
   <div class="row onlytrip"><button class="main" data-start="route">Start flight</button><button class="toSet" data-settings aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 3h9m5 0h4M1 8h2m5 0h11M1 13h8m5 0h5"/><circle cx="12.5" cy="3" r="2"/><circle cx="5.5" cy="8" r="2"/><circle cx="11.5" cy="13" r="2"/></svg><span>Settings</span></button></div>
   <details><summary>Controls</summary><dl class="keys bytouch">
-    <dt>Lever</dt><dd>Slide for thrust, up to 30% while taxiing</dd><dt>Stick</dt><dd>Down lifts the nose, up lowers it, sideways banks. Steers on the ground</dd>
+    <dt>Lever</dt><dd>Slide for thrust, up to 30% while taxiing</dd><dt>Stick</dt><dd id="kStick">Down lifts the nose, up lowers it, sideways banks. Steers on the ground</dd>
     <dt>Brake</dt><dd>Hold to brake. After landing it also reverses the engines</dd><dt>View</dt><dd>Chase, cockpit, window seat, orbit, tower. Drag to look around, pinch to zoom. Reset view goes back to the start</dd>
     <dt>Screen</dt><dd>Hold the phone sideways. Full screen hides the browser’s bars</dd>
   </dl><dl class="keys bykey">
-    <dt>W / S</dt><dd>Throttle up / down, up to 30% while taxiing</dd><dt>↓ / ↑</dt><dd>Nose up / down</dd><dt>← / →</dt><dd>Bank left / right</dd>
+    <dt>W / S</dt><dd>Throttle up / down, up to 30% while taxiing</dd><dt id="kNose">↓ / ↑</dt><dd>Nose up / down</dd><dt>← / →</dt><dd>Bank left / right</dd>
     <dt>A / D</dt><dd>Rudder, steer on the ground</dd><dt>F / V</dt><dd>Flaps down / up</dd><dt>G</dt><dd>Landing gear</dd>
     <dt>X</dt><dd>Spoilers</dd><dt>Space</dt><dd>Brakes</dd><dt>C</dt><dd>Change view: chase, cockpit, window seat, orbit, tower. Drag to look around</dd><dt>Z</dt><dd>Autopilot, or automatic taxi on the ground</dd><dt>T</dt><dd>Speed up time, autopilot only</dd><dt>E</dt><dd>Start the engines at the gate</dd><dt>N</dt><dd>Skip the taxi, or skip ahead on a route</dd><dt>B</dt><dd>Go around a storm ahead</dd><dt>L / K</dt><dd>Time of day / weather</dd><dt>P / R</dt><dd>Pause / restart</dd>
   </dl></details>
@@ -293,6 +293,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="opt"><div><label for="level">Difficulty</label><select id="level"></select></div><p id="levelNote"></p></div>
   <div class="opt"><div><label for="pace">Pace</label><select id="pace"></select></div><p id="paceNote"></p></div>
   <p id="sHeld" hidden>Difficulty and pace can be changed from the main menu.</p>
+  <div class="opt"><div><label for="invert">Up and down</label><select id="invert"><option value="no">Normal</option><option value="yes">Inverted</option></select></div><p id="invertNote" role="status"></p></div>
   <div class="opt"><b id="gName">Graphics</b><div class="seg" id="graphics" role="group" aria-labelledby="gName"></div><p id="graphicsNote" role="status"></p><p>You choose the quality for your device. If it gets hot or the game feels slow, pick a lower one.</p></div>
 </section>
 <section id="turn" role="alertdialog" aria-labelledby="turnTitle" hidden>
@@ -314,7 +315,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
 <dialog id="card" aria-label="Share your flight">
   <img id="cardPic" alt=""><div id="cardNote" role="status" hidden></div>
   <div id="cardWho"><label for="cardName">Your name, shown to your friend</label><input id="cardName" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="A friend"></div>
-  <div class="row"><button class="main" id="cardSend" autofocus>Send challenge</button><a class="button main" id="cardWhats" target="_blank" rel="noopener">WhatsApp</a><button id="cardCopy">Copy link</button><a class="button" id="cardSave" download="clearfield-flight.jpg">Save picture</a><button id="cardClose">Close</button></div>
+  <div class="row"><a class="button main" id="cardWhats" target="_blank" rel="noopener">WhatsApp</a><button class="main" id="cardSend" autofocus>Send challenge</button><button id="cardCopy">Copy link</button><a class="button" id="cardSave" download="clearfield-flight.jpg">Save picture</a><button id="cardClose">Close</button></div>
   <p id="cardTip">Instagram may keep only the picture. Copy the link and paste it into your message.</p>
 </dialog>
 <dialog id="feedback" aria-labelledby="fbTitle">

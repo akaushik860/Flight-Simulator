@@ -36,7 +36,7 @@ import { Crew } from './crew.js';
 import { Cockpit, Cabin } from './interior.js';
 import { lightTraffic } from './traffic.js';
 import { TAXI_THRUST } from './physics.js';
-import { Touch, phone, towards } from './touch.js';
+import { Touch, swapped, phone, towards } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, logarithmicDepthBuffer: true });
@@ -130,7 +130,9 @@ function setTouch(on) {
 }
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') setTouch(true); }, true);
 // Words for the controls in use now: keys, or what is on the screen.
-const by = (keyboard, onScreen) => (touch.on ? onScreen : keyboard);
+const by = (keyboard, onScreen) => { const words = touch.on ? onScreen : keyboard; return inverted ? swapped(words) : words; };
+// Down lifts the nose, as in a real aircraft, unless the player has swapped up and down in the settings.
+let inverted = load('invert', false) === true;
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyS', 'KeyA', 'KeyD']);
 
 // A key still held from the flight, such as Space on the brakes, must not press the button that a new page
@@ -195,6 +197,10 @@ function refreshMenu() {
   $('searchLabel').textContent = !trip ? 'Find an airport' : choice.slot === 'from' ? 'Find a departure airport' : 'Find an arrival airport';
   $('offline').hidden = trip;
   $('typeNote').textContent = TYPES[choice.type].note;
+  $('invert').value = inverted ? 'yes' : 'no';
+  $('invertNote').textContent = by('↓ lifts the nose, ↑ lowers it.', 'Moving the stick down lifts the nose, stick up lowers it.');
+  $('kNose').textContent = inverted ? '↑ / ↓' : '↓ / ↑';
+  $('kStick').textContent = `${inverted ? 'Up lifts the nose, down lowers it' : 'Down lifts the nose, up lowers it'}, sideways banks. Steers on the ground`;
   $('levelNote').textContent = LEVELS[choice.level].note;
   $('paceNote').textContent = choice.pace === 'quick' ? 'Time runs a little faster, so there is less waiting.' : 'Everything takes as long as in real life.';
   $('summary').textContent = '';
@@ -694,8 +700,10 @@ async function openCard() {
   $('cardSave').href = card.url;
   const send = !!navigator.canShare?.({ files: [card.file] }), named = !!trip.dare;
   $('cardSend').hidden = !send;
-  $('cardSend').textContent = named ? 'Send challenge' : 'Share';
-  $('cardWhats').hidden = send;
+  // A phone's own share menu has WhatsApp and takes the picture too. On a computer it often has no WhatsApp.
+  $('cardWhats').hidden = send && touch.on;
+  $('cardSend').classList.toggle('main', touch.on);
+  $('cardSend').textContent = !touch.on ? 'Other apps' : named ? 'Send challenge' : 'Share';
   $('cardWho').hidden = !named;
   $('cardTip').hidden = !send || !named;
   $('cardName').value = plainName(load('nick', null) ?? board.player?.name);
@@ -779,6 +787,7 @@ const board = new Board(BOARD, () => challenge(dayOf()), (rank) => {
   trip.card = cardText({ ...trip.words, rank });
 }, (day) => challenge(day).kind);
 const updates = new Updates(() => { board.close(); settings.close(false); });
+$('invert').addEventListener('change', () => { inverted = $('invert').value === 'yes'; save('invert', inverted); refreshMenu(); });
 const settings = new SmallWindow($('settings'), [...document.querySelectorAll('[data-settings]')], $('sClose'), () => {
   board.close();
   updates.close(false);
@@ -1200,7 +1209,7 @@ function readInput(dt) {
   const i = craft.input;
   // Gentler controls when time runs fast, so the aircraft feels the same in the hand.
   const soft = 1 / Math.sqrt(rate);
-  i.pitch = (axis('ArrowUp', 'ArrowDown') || touch.pitch) * soft;
+  i.pitch = (axis('ArrowUp', 'ArrowDown') || touch.pitch) * soft * (inverted ? -1 : 1);
   i.roll = (axis('ArrowLeft', 'ArrowRight') || touch.roll) * soft;
   // The on-screen stick also steers on the runway, so there is no separate rudder to hold.
   i.yaw = axis('KeyA', 'KeyD') * (craft.onGround ? 1 : soft) || (craft.onGround ? touch.roll : 0);
@@ -1343,7 +1352,7 @@ function hint() {
   if (a.onGround && a.hasFlown) return [a.speed > 15.5 ? by('Hold Space to brake, hold S for reverse thrust', a.throttle > 0 ? 'Lever to the bottom, then hold Brake' : 'Hold Brake') : trip.landing && !trip.asked ? by('Stop with Space. Waiting for a parking stand', 'Hold Brake. Waiting for a parking stand') : by('Stop with Space', 'Hold Brake to stop'), false];
   if (a.onGround) {
     if (a.throttle < 0.8 && kt < 60) return [by('Hold W for full throttle', 'Push the lever to the top'), false];
-    return kt < vr - 4 ? [`${by('Keep centred with A and D', 'Keep centred with the stick')}. Lift off at ${vr} kt`, false] : [by('Hold ↓ to lift the nose', 'Pull the stick down to lift the nose'), false];
+    return kt < vr - 4 ? [`${by('Keep centred with A and D', 'Keep centred with the stick')}. Lift off at ${vr} kt`, false] : [by('Hold ↓ to lift the nose', 'Move the stick down to lift the nose'), false];
   }
   const storm = choice.weather === 'changing' ? sky.ahead : null;
   if (storm && a.agl > 250) {

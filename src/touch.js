@@ -9,6 +9,9 @@ export function stickAt(dx, dy, radius) {
   return { x: dx / d * pull, y: dy / d * pull, reach };
 }
 
+// Turns round what a hint says about lifting and lowering the nose, for players who swap up and down.
+export const swapped = (words) => words.replace(/[↑↓]|\bstick (?:up|down)\b/g, (w) => ({ '↑': '↓', '↓': '↑', 'stick up': 'stick down', 'stick down': 'stick up' })[w]);
+
 // Lever position, 0 at the bottom to 1 at the top, with a little room at both ends to reach the stops.
 export const leverAt = (y, top, height) => Math.max(0, Math.min(1, 1 - ((y - top) / height - 0.08) / 0.84));
 
