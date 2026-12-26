@@ -59,6 +59,7 @@ button[aria-pressed=true] { background: #3a5564; } .seg button[aria-pressed=true
 #searchLabel { margin-top: 14px; }
 .kit { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; } .kit label { margin: 0; } .kit span { color: var(--dim); font-size: 13px; } .kit select { padding: 7px 10px; }
 .trio label { flex: 1; font-size: 13px; } .trio select { display: block; width: 100%; margin-top: 4px; }
+#notReal { margin: 12px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--dim); }
 #liveryChip { width: 34px; height: 24px; border-radius: 4px; border: 1px solid #546772; } .kit > label[for] { width: 58px; }
 #nav { position: absolute; left: 14px; top: 14px; width: 292px; padding: 11px 14px; background: var(--panel); border-radius: 6px; font-size: 14px; }
 #nav dl { display: none; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; } #nav.trip dl { display: grid; } #nav dt { color: var(--dim); } #nav dd { margin: 0; font-weight: 600; }
@@ -252,6 +253,7 @@ body:has(#board:not([hidden])) #jOpen { display: none; }
   <div class="row" id="extras"><button id="full" hidden>Full screen</button><button data-feedback="menu">Feedback</button></div>
 <!--INSTA-->  <p id="by">A game by <!--STUDIO--></p>
   <p class="made bytouch">Made in India <svg viewBox="0 0 30 20" role="img" aria-label="Indian flag"><path fill="#ff9933" d="M0 0h30v7H0z"/><path fill="#fff" d="M0 6.7h30v6.6H0z"/><path fill="#138808" d="M0 13.3h30V20H0z"/><circle cx="15" cy="10" r="2.5" fill="none" stroke="#000080" stroke-width=".7"/><path stroke="#000080" stroke-width=".35" d="M12.5 10h5M15 7.5v5M13.2 8.2l3.6 3.6M16.8 8.2l-3.6 3.6"/></svg> with love</p>
+  <p id="notReal">Made only for fun. This game does not represent any real airline, and is not affiliated with or endorsed by one. Airline names belong to their owners.</p>
   <p id="build" hidden></p>
 </section>
 <section id="stop" class="sheet" role="alert" hidden><h2>3D graphics are not available</h2><p>This game needs WebGL 2. Turn on hardware acceleration in your browser settings, or use a current version of Chrome, Edge, Firefox or Safari.</p></section>
